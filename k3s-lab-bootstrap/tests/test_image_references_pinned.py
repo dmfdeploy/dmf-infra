@@ -98,7 +98,7 @@ def digest_beside(lines, i):
     return found
 
 
-def scan_text(rel, text):
+def scan_text(rel, text):  # noqa: C901
     """Return `(line number, problem)` for each image value in one file that fails."""
     lines, out = text.splitlines(), []
     for i, line in enumerate(lines):

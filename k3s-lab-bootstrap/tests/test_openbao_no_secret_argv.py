@@ -109,7 +109,7 @@ def split_top_level(text):
     return parts
 
 
-def environment_entries(task):
+def environment_entries(task):  # noqa: C901
     """Return (key, value) for every entry of the task `environment:`.
 
     A value-only `environment:` (a template for the whole mapping) has the key `*`.

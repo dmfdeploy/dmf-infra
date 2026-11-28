@@ -82,7 +82,7 @@ def find_file(root, base, name):
     return None
 
 
-def violations(entry, root=ROOT, allowed_roles=ALLOWED_ROLES, task_dirs=ALLOWED_TASK_DIRS):
+def violations(entry, root=ROOT, allowed_roles=ALLOWED_ROLES, task_dirs=ALLOWED_TASK_DIRS):  # noqa: C901, PLR0915
     """Return a sorted list of reasons the entry file reaches deploy code."""
     root = root.resolve()
     found, seen = set(), set()
@@ -105,7 +105,7 @@ def violations(entry, root=ROOT, allowed_roles=ALLOWED_ROLES, task_dirs=ALLOWED_
             if sub.is_file():
                 visit(sub, sub.name == "main.yml" and sub.parent.name == "meta")
 
-    def visit(path, is_meta=False):
+    def visit(path, is_meta=False):  # noqa: C901, PLR0912
         path = path.resolve()
         if path in seen:
             return

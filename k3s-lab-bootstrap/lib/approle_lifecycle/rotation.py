@@ -604,7 +604,7 @@ class _Checked:
 
 
 class _TargetRun:
-    def __init__(self, target, entry, context, clients, config, now, lease):
+    def __init__(self, target, entry, context, clients, config, now, lease):  # noqa: PLR0913
         self.target = target
         self.lease = lease
         self.entry = entry
@@ -1020,12 +1020,12 @@ class _TargetRun:
 
 # ---- Public entry points -----------------------------------------------------
 
-def _run_target(registry_data, target, context, clients, config, now, lease):
+def _run_target(registry_data, target, context, clients, config, now, lease):  # noqa: PLR0913
     entry = registry_data["runtime_targets"][target]
     return _TargetRun(target, entry, context, clients, config, now, lease).run()
 
 
-def rotate_target(registry_data, target, context, clients, config, now):
+def rotate_target(registry_data, target, context, clients, config, now):  # noqa: PLR0913
     """Run the transaction for one runtime target under the lifecycle Lease.
 
     Raises RotationError for a bad context, an unknown target or a Lease held

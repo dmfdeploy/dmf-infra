@@ -175,7 +175,7 @@ class ReadinessAdapterTests(unittest.TestCase):
     def gate(self, entry_gate, store=None):
         return adapters.build_gate(entry_gate, self.clients, store)
 
-    def external_secret(self, name, status, refreshed, store="openbao", kind="ClusterSecretStore", spec=None):
+    def external_secret(self, name, status, refreshed, store="openbao", kind="ClusterSecretStore", spec=None):  # noqa: PLR0913
         item = condition(status)
         item["metadata"] = {"name": name}
         item["spec"] = {"secretStoreRef": {"name": store, "kind": kind}, **(spec or {})}

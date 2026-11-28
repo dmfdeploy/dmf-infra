@@ -238,7 +238,7 @@ class FakeKube:
         self._check_version(namespace, name, resource_version)
         self.secrets[(namespace, name)]["annotations"].update(annotations)
 
-    def patch_secret(self, namespace, name, key, value, annotations, resource_version=None):
+    def patch_secret(self, namespace, name, key, value, annotations, resource_version=None):  # noqa: PLR0913
         if (namespace, name) in self.fail_patch:
             raise ApiError(f"patch refused for {value} using token {TOKEN}")
         if "patch_secret" in self.crash_before:
@@ -276,7 +276,7 @@ class FakeKube:
             "resource_version": self._bump(),
         }
 
-    def update_lease(self, namespace, name, holder, renew_time, duration_seconds, resource_version):
+    def update_lease(self, namespace, name, holder, renew_time, duration_seconds, resource_version):  # noqa: PLR0913
         if self.fail_lease_update:
             raise ApiError("lease update failed")
         current = self.leases[(namespace, name)]
@@ -1708,7 +1708,7 @@ class InFlightRaceTests(unittest.TestCase):
     PAST_EVERYTHING = 6 * 3600 + 900 + 1000
 
     @staticmethod
-    def stall_nth_call(h, owner, method, nth, when=lambda *args: True, then=None):
+    def stall_nth_call(h, owner, method, nth, when=lambda *args: True, then=None):  # noqa: PLR0913
         """Wrap `owner.method`. Its `nth` call that satisfies `when` stalls: time
         advances past every Lease window, `then()` runs (the successor), and
         only then does the call execute and return."""

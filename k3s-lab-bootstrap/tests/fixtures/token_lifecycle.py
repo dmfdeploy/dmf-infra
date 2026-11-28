@@ -39,7 +39,7 @@ ROOT_CALLS = re.compile(r"^token (lookup|create|revoke) ")
 KUBERNETES_WRITES = ("write auth/kubernetes/",)
 
 
-def problems(state, root_token, minted_expected, root_revoked, short_revoked, write_prefixes=KUBERNETES_WRITES, root_reads=()):
+def problems(state, root_token, minted_expected, root_revoked, short_revoked, write_prefixes=KUBERNETES_WRITES, root_reads=()):  # noqa: C901, PLR0912, PLR0913, PLR0915
     found = []
     calls = []
     path = os.path.join(state, "bao-calls.log")

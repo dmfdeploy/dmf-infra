@@ -63,7 +63,7 @@ def read_calls(state):
     return [tuple(line.split(" ", 1)) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def play(testcase, replicas=1, env=None, extra=None, state=None, keys=None, seed=None):
+def play(testcase, replicas=1, env=None, extra=None, state=None, keys=None, seed=None):  # noqa: PLR0913
     """Run 100-openbao.yml once. With state and keys of an earlier run, the run is a rerun.
 
     seed, when given, is called with the new state directory before the first run, to add

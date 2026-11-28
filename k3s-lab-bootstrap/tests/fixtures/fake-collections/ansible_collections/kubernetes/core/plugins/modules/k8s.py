@@ -43,7 +43,7 @@ import os
 from ansible.module_utils.basic import AnsibleModule
 
 
-def main():
+def main():  # noqa: C901, PLR0912, PLR0915
     module = AnsibleModule(
         argument_spec=dict(
             kubeconfig=dict(type="str"),

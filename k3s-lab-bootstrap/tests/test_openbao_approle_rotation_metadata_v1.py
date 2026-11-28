@@ -45,7 +45,7 @@ FIELDS = {
 }
 
 
-def validate_record(record):
+def validate_record(record):  # noqa: C901, PLR0912
     """Validate the v1 invariants needed by the read-only metric projection."""
     if not isinstance(record, dict) or set(record) != FIELDS:
         return False

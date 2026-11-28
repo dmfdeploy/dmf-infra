@@ -140,7 +140,7 @@ class Bridge(http.server.ThreadingHTTPServer):
             self.end_headers()
             self.wfile.write(data)
 
-        def handle_any(self):
+        def handle_any(self):  # noqa: C901, PLR0912
             server = self.server
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}")

@@ -674,7 +674,7 @@ class FakeBaoTokenTests(unittest.TestCase):
         data = self.call(SELF_LOOKUP, token="nulls")
         self.assertTrue(json.loads(data.stdout)["data"]["orphan"])
 
-    def test_every_documented_identity_call_works_in_both_forms_for_every_caller_from_the_fixture(self) -> None:
+    def test_every_documented_identity_call_works_in_both_forms_for_every_caller_from_the_fixture(self) -> None:  # noqa: C901, PLR0912
         # Catches a documented read or list that one spelling serves and the other does not,
         # and a caller (a legacy token name included) that is answered from a legacy default
         # when identity.json exists. The calls come from the README table itself, so a new row

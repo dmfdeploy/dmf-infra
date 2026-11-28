@@ -141,7 +141,7 @@ def _active_targets(reply: Any) -> list[dict[str, Any]] | None:
     return targets
 
 
-def expected_jobs(reply: Any) -> tuple[dict[str, Any], list[str]]:
+def expected_jobs(reply: Any) -> tuple[dict[str, Any], list[str]]:  # noqa: C901
     """Read the loaded scrape configuration.
 
     Returns ({job: count | "nodes" | DISCOVERED}, findings).
@@ -185,7 +185,7 @@ def expected_jobs(reply: Any) -> tuple[dict[str, Any], list[str]]:
     return expected, findings
 
 
-def check_targets(reply: Any, node_count: int | None, awx: str, expected: dict[str, Any]) -> list[str]:
+def check_targets(reply: Any, node_count: int | None, awx: str, expected: dict[str, Any]) -> list[str]:  # noqa: C901, PLR0912
     targets = _active_targets(reply)
     if targets is None:
         return ["incomplete: Prometheus targets reply is malformed or not successful"]
@@ -257,7 +257,7 @@ def check_grafana(status: int, body: str) -> list[str]:
     return []
 
 
-def check_console(result: Any, awx: str) -> list[str]:
+def check_console(result: Any, awx: str) -> list[str]:  # noqa: C901
     if not isinstance(result, dict):
         return ["incomplete: console probe printed no result"]
     if "error" in result:
@@ -341,7 +341,7 @@ def settle_targets(io: Io, url: str, tries: int, delay: float) -> tuple[Any, str
     return reply, error
 
 
-def run_checks(params: dict[str, Any], io: Io) -> str:
+def run_checks(params: dict[str, Any], io: Io) -> str:  # noqa: C901, PLR0915
     findings: list[str] = []
     pending = 0
 

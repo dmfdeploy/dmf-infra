@@ -45,7 +45,7 @@ class FakeKubernetes:
         self._check_version(namespace, name, resource_version)
         self.secrets[(namespace, name)]["annotations"].update(annotations)
 
-    def patch_secret(self, namespace, name, key, value, annotations, resource_version=None):
+    def patch_secret(self, namespace, name, key, value, annotations, resource_version=None):  # noqa: PLR0913
         self.calls.append(("patch_secret", namespace, name, key))
         if self.fail_patch:
             raise RuntimeError(f"transport said the body was {value}")

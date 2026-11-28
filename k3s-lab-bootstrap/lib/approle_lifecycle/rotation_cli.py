@@ -181,7 +181,7 @@ def preflight(args, kubernetes, openbao, runner):
     check_clock(read_tracking(runner, timeout), args.clock_skew_margin, args.lease_duration)
 
 
-def run_rotation(args, registry_data, kubernetes, openbao, inventory, now):
+def run_rotation(args, registry_data, kubernetes, openbao, inventory, now):  # noqa: PLR0913
     """Log in as the scheduler, run the engine, and end the session."""
     context = rotation.RunContext(
         actor=args.actor, role=args.role, request_id=args.request_id, reason=args.reason

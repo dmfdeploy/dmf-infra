@@ -308,7 +308,7 @@ class CommandLineTest(unittest.TestCase):
             ]
         )
 
-    def runner(self, destroy_rc=0, issue_body=None):
+    def runner(self, destroy_rc=0, issue_body=None):  # noqa: C901
         receipt = configmap(
             metadata={"name": f"request-{self.REQUEST_ID}", "namespace": "dmf-setup-requests", "uid": "u"},
             data={
@@ -319,7 +319,7 @@ class CommandLineTest(unittest.TestCase):
             },
         )
 
-        def respond(argv, stdin_text=""):
+        def respond(argv, stdin_text=""):  # noqa: C901
             text = " ".join(argv)
             if "born-inventory-approle" in text:
                 return 0, json.dumps({"data": {"role_id": "published-role-id"}}), ""
