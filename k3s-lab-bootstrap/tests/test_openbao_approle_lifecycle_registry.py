@@ -301,7 +301,7 @@ def current_code_inventory():
     return runtime, setup_only, ttl_expressions, ttl_assignment_count
 
 
-def registry_coverage_errors(
+def registry_coverage_errors(  # noqa: C901, PLR0912
     registry, runtime, setup_only, ttl_expressions, ttl_assignment_count
 ):
     registry_runtime = set(registry.get("runtime_targets", {}))

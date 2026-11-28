@@ -86,7 +86,7 @@ def _file_errors(root, label, relative):
     return []
 
 
-def validate(registry, root=None):
+def validate(registry, root=None):  # noqa: C901, PLR0912, PLR0915
     """Return a list of problems, empty when the registry is well formed.
 
     With `root` (the k3s-lab-bootstrap directory), every file the registry

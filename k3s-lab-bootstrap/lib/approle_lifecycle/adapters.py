@@ -406,7 +406,7 @@ class ExternalSecretGate:
             return "not Ready"
         return None
 
-    def check(self, since=None, inventory=None):
+    def check(self, since=None, inventory=None):  # noqa: C901
         gate = f"ExternalSecret {self.gate['name_pattern']}"
         if since is None:
             return _fail(gate, _NO_DELIVERY_TIME)

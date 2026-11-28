@@ -135,7 +135,7 @@ SHARED_ROLE = REPO / "k3s-lab-bootstrap/roles/common/openbao-cli/tasks/step.yml"
 NEWLINE_VAR = "openbao_cli_nl"
 
 
-def shared_role_framing_problems(role_text):
+def shared_role_framing_problems(role_text):  # noqa: C901
     """Return the ways in which the shared role's program and its stdin template disagree.
 
     The program reads the token and the word count, then one word per count, and leaves the

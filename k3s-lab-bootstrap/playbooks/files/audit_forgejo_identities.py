@@ -106,7 +106,7 @@ def _parse_ops_admins(output: Any) -> list[str]:
     return _parse_identity_list(output, OPS_ADMINS_PREFIX, "Authentik ops-admin")
 
 
-def audit_privileged(payload: Any) -> dict[str, Any]:
+def audit_privileged(payload: Any) -> dict[str, Any]:  # noqa: C901, PLR0912
     """Compare each app's live privileged identities with its approved set.
 
     The comparison runs in both directions. An identity that is privileged
@@ -161,7 +161,7 @@ def audit_privileged(payload: Any) -> dict[str, Any]:
     return {"passed": not findings, "findings": findings, "inventory": {}}
 
 
-def audit(payload: Any) -> dict[str, Any]:
+def audit(payload: Any) -> dict[str, Any]:  # noqa: C901
     """Return a sanitized exact-admin-set check and aggregate inventory.
 
     ``payload`` contains ``users_output`` from the supported full user-list

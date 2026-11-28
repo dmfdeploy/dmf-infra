@@ -70,7 +70,7 @@ def messages(task):
                 yield value
 
 
-def printed_secret_names(message):
+def printed_secret_names(message):  # noqa: C901
     """Names of secret-holding variables that a message templates by value."""
     try:
         tree = ENVIRONMENT.parse(message)

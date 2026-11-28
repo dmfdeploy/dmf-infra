@@ -201,7 +201,7 @@ def _scratch_roles(workdir, consumer):
     return roles
 
 
-def run(consumer, workdir, inventory_vars=None, *, extra_vars=None, render=True,
+def run(consumer, workdir, inventory_vars=None, *, extra_vars=None, render=True,  # noqa: PLR0913
         drop_dependency=False, stub=None, app="awx", roles=None, env_extra=None):
     """Run the consumer's real roles; return a Run.
 

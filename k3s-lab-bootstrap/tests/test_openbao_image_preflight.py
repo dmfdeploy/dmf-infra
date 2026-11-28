@@ -46,7 +46,7 @@ class StaticTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ansible-playbook"), "ansible-playbook is not on PATH")
 class PreflightRunTests(unittest.TestCase):
-    def run_workload(self, installed=OLD, target=NEW, env=None, orphan_pod=None, pvc=False, extra_vars=None,
+    def run_workload(self, installed=OLD, target=NEW, env=None, orphan_pod=None, pvc=False, extra_vars=None,  # noqa: PLR0913
                      executor_policies=("generate-root",), reconciler_policies=("default", "identity-verifier")):
         work = Path(tempfile.mkdtemp(prefix="image-preflight-"))
         self.addCleanup(shutil.rmtree, work, ignore_errors=True)

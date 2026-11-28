@@ -69,7 +69,7 @@ def pod(name="awx-web-1", **kwargs):
 class FakeDeployment:
     """One Deployment plus the pods it selects."""
 
-    def __init__(self, component, *, generation=4, observed_generation=None,
+    def __init__(self, component, *, generation=4, observed_generation=None,  # noqa: PLR0913
                  spec_replicas=1, ready_replicas=1, pods=None):
         self.component = component  # "web" or "task"
         self.name = f"{CR_NAME}-{component}"

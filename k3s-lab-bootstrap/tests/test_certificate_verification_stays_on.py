@@ -110,7 +110,7 @@ def _walk(node, path, out, rel):
             _walk(value, here, out, rel)
 
 
-def _scan(root):
+def _scan(root):  # noqa: C901
     """Return (sites, defaults_off): every off site, plus names of off defaults."""
     sites, errors = [], []
     for path in _yaml_files(root):

@@ -152,7 +152,7 @@ class RotationKubernetes(_Bounded):
             raise TransportError("the Lease response is malformed") from None
 
     @staticmethod
-    def _lease(namespace, name, holder, renew_time, duration_seconds, resource_version=None):
+    def _lease(namespace, name, holder, renew_time, duration_seconds, resource_version=None):  # noqa: PLR0913
         metadata = {"name": name, "namespace": namespace}
         if resource_version is not None:
             metadata["resourceVersion"] = str(resource_version)
@@ -176,7 +176,7 @@ class RotationKubernetes(_Bounded):
             raise LeaseExists()
         self._fail(err, "the Lease create failed")
 
-    def update_lease(self, namespace, name, holder, renew_time, duration_seconds, resource_version):
+    def update_lease(self, namespace, name, holder, renew_time, duration_seconds, resource_version):  # noqa: PLR0913
         body = self._lease(_safe(namespace), _safe(name), holder, renew_time, duration_seconds, resource_version)
         rc, _out, err = self._kubectl(["replace", "-f", "-"], body)
         if rc == 0:
@@ -222,7 +222,7 @@ class RotationKubernetes(_Bounded):
         except (ValueError, KeyError, TypeError, AttributeError):
             raise TransportError("the Secret response is malformed") from None
 
-    def patch_secret(self, namespace, name, key, value, annotations, resource_version):
+    def patch_secret(self, namespace, name, key, value, annotations, resource_version):  # noqa: PLR0913
         """Set one key and the annotations in one request that fails unless the
         Secret still has `resource_version`. A `resource_version` of None
         creates the Secret."""

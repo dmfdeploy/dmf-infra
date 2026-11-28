@@ -100,7 +100,7 @@ def _gate_namespaces(gate, inventory):
     return list(namespaces)
 
 
-def render_rbac(registry_data, inventory, *, namespace, service_account, lease_namespace, lease_name):
+def render_rbac(registry_data, inventory, *, namespace, service_account, lease_namespace, lease_name):  # noqa: C901, PLR0913
     """The Kubernetes manifests for the scheduler ServiceAccount, as a list of
     dicts: the ServiceAccount, one Role and RoleBinding per namespace it
     touches, and a ClusterRole and ClusterRoleBinding for the stores it reads."""

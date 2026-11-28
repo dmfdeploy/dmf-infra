@@ -107,7 +107,7 @@ def _has_control(text):
     return any(ord(character) < 32 or ord(character) == 127 for character in text)
 
 
-def validate_receipt(receipt, request_id, config, cluster_uid, now):
+def validate_receipt(receipt, request_id, config, cluster_uid, now):  # noqa: C901, PLR0912
     """Raise SetupOnlyError unless the receipt is exactly what the contract
     allows. Return the C5 fields."""
     stage = "receipt"

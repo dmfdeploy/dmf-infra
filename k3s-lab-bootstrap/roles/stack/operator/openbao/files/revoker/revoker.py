@@ -155,7 +155,7 @@ def read_record(directory: Path) -> Record:
         return Record(None, f"the record cannot be read: {type(error).__name__}")
 
 
-def _read_record(directory: Path) -> Record:
+def _read_record(directory: Path) -> Record:  # noqa: C901, PLR0912
     if not directory.is_dir():
         return Record(None, "the record directory is missing")
     found = segments(directory)
@@ -390,7 +390,7 @@ def catalogue_policies(path: Path) -> set:
     return set(names)
 
 
-def scan(bao: Bao, config: Config, policies: set) -> dict:
+def scan(bao: Bao, config: Config, policies: set) -> dict:  # noqa: C901, PLR0912, PLR0915
     """Run one scan with a logged-in client. Return counters for the metrics."""
     record = read_record(config.record_dir)
     result = {"readable": record.readable, "revoked": 0, "failed": 0}

@@ -68,7 +68,7 @@ new terminal:
 ```
 
 `requirements-ansible-core.txt` and `requirements-ci.txt` pin `ansible-core`,
-`ansible-lint` and `yamllint`, the same files that CI installs.
+`ansible-lint`, `yamllint` and `ruff`, the same files that CI installs.
 `requirements.txt` declares the Python packages that the
 playbooks and the unit tests import. `jmespath` is one: the `json_query` filter
 in `community.general` needs it, and tests that use the filter fail without it.
@@ -92,6 +92,7 @@ Lint, and run the unit tests:
   cd k3s-lab-bootstrap
   yamllint .
   ansible-lint playbooks/ -p
+  ruff check .
   python3 -m unittest discover -s roles/stack/operator/awx-integration/tests -v
   python3 tests/test-forgejo-contributor-policy.py
   python3 -m unittest discover -s tests -p 'test_audit_forgejo_identities.py' -v
@@ -104,6 +105,11 @@ Lint, and run the unit tests:
   python3 -m unittest discover -s tests -p 'test_cms_values_trust_info.py' -v
 )
 ```
+
+Run `ruff check .` in `k3s-lab-bootstrap/` to check the function rules. For the
+policy, see [CODE-PRINCIPLES](https://github.com/dmfdeploy/dmfdeploy/blob/main/docs/CODE-PRINCIPLES.md).
+A required check fails a PR that raises the number of `# noqa` marks for those
+rules.
 
 Check the syntax of every playbook:
 
@@ -244,6 +250,7 @@ checks not listed here.
 | --- | --- |
 | `yamllint` | A few seconds |
 | `ansible-lint` | About 25 seconds |
+| `ruff check .` | A few seconds |
 | Syntax check of every playbook | About 20 seconds |
 | The `awx-integration`, Forgejo, CoreDNS, `no_log` and trace mode tests | A few seconds each |
 | The OpenBao unit tests, `test_openbao_*.py` | 15 to 25 minutes |

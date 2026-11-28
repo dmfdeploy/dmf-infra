@@ -186,7 +186,7 @@ class LeaseManager:
                 return None
             raise
 
-    def create_or_update(self, min_awake_until: float, holder: str,
+    def create_or_update(self, min_awake_until: float, holder: str,  # noqa: C901
                          max_retries: int = 5, *,
                          allow_owner_shrink: bool = False) -> tuple[dict, bool]:
         """Create or update the Lease with a new min_awake_until.
@@ -1164,7 +1164,7 @@ class HelperHandler(BaseHTTPRequestHandler):
 # Idle-reaper background thread
 # ---------------------------------------------------------------------------
 
-def idle_reaper_loop() -> None:
+def idle_reaper_loop() -> None:  # noqa: C901
     """Background loop: sleep AWX when idle past grace period.
 
     Sleep ONLY when:

@@ -356,7 +356,7 @@ class ScriptedProcesses:
         self.chrony = chrony
         self.rules = []
 
-    def __call__(self, argv, stdin_text="", timeout=None):
+    def __call__(self, argv, stdin_text="", timeout=None):  # noqa: C901
         self.calls.append((list(argv), stdin_text, timeout))
         for matches, response in self.rules:
             if matches(argv):
@@ -571,7 +571,7 @@ class CommandLineRefusalTests(unittest.TestCase):
                 self.assertIn(f"--request-timeout={BOUND}s", argv)
 
 
-def result(target, outcome, state="", reason="", transaction="", cause=""):
+def result(target, outcome, state="", reason="", transaction="", cause=""):  # noqa: PLR0913
     return rotation.TargetResult(target, outcome, state, reason, transaction, cause)
 
 
@@ -607,7 +607,7 @@ class CommandLineRunTests(unittest.TestCase):
         rotation.rotate_target, rotation.rotate_all = self.original
 
     def replace(self, results):
-        def fake_target(registry_data, target, context, clients, config, now):
+        def fake_target(registry_data, target, context, clients, config, now):  # noqa: PLR0913
             self.calls.append(("target", target, context, config))
             return results[0]
 
