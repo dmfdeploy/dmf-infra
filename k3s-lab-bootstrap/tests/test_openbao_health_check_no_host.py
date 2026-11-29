@@ -48,12 +48,12 @@ class HealthCheckHostGuardTest(unittest.TestCase):
         self.assertNotIn(FIRST_CHECK_TASK, output)
 
     def test_control_host_reaches_the_first_check(self):
-        # The host is unreachable on purpose: the run reaches the first check
-        # task but no module runs, so the test never touches a real cluster.
+        # The SSH executable always fails, so no module runs and no connection
+        # is made. The run still reaches the first check task.
         result = self.run_playbook(
             "[k3s_control]\n"
-            "control-test ansible_host=127.0.0.1 ansible_port=9 ansible_connection=ssh "
-            "ansible_ssh_common_args='-o BatchMode=yes -o ConnectTimeout=2'\n"
+            "control-test ansible_host=127.0.0.1 ansible_connection=ssh "
+            "ansible_ssh_executable=/usr/bin/false\n"
         )
         output = result.stdout + result.stderr
         self.assertNotIn(GUARD_MESSAGE, output)
