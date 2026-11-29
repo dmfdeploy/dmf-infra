@@ -29,7 +29,8 @@ class HealthCheckHostGuardTest(unittest.TestCase):
             inventory = Path(tmp) / "inventory.ini"
             inventory.write_text(inventory_text)
             env = dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_LOCALHOST_WARNING="False")
-            env["ANSIBLE_HOME"] = tmp
+            # Keep Ansible's temporary files in the test folder.
+            env["ANSIBLE_LOCAL_TEMP"] = tmp
             return subprocess.run(
                 ["ansible-playbook", "-i", str(inventory), str(PLAYBOOK)],
                 capture_output=True,
