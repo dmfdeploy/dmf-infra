@@ -2,6 +2,22 @@
 # ESO/OpenBao Health Check — Runbook for AWX.
 # Move 2 spike: read-only health check that exercises
 # AWX → NetBox inventory → playbook → result loop.
+- name: Require a k3s_control host
+  # A play whose hosts pattern matches nothing is skipped and the run still
+  # succeeds, so this play on localhost fails the run when no host is in the group.
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: Assert the k3s_control group has a host
+      ansible.builtin.assert:
+        that:
+          - groups['k3s_control'] | default([]) | length > 0
+        fail_msg: "No host matched the k3s_control group, so the health check did not run."
+        quiet: true
+
 - name: ESO/OpenBao Health Check
   hosts: k3s_control
   become: true
