@@ -64,9 +64,8 @@ def docs(name, **extra):
 
 
 def one(name, kind, obj_name, **extra):
-    found = [d for d in docs(name, **extra) if d["kind"] == kind and d["metadata"]["name"] == obj_name]
-    assert len(found) == 1, (name, kind, obj_name, len(found))
-    return found[0]
+    (found,) = [d for d in docs(name, **extra) if d["kind"] == kind and d["metadata"]["name"] == obj_name]
+    return found
 
 
 def owner(**extra):
@@ -118,7 +117,6 @@ class Deployments(unittest.TestCase):
         self.assertFalse(condition("Refuse more than one audit owner", approval_service_audit_owner_replicas=2))
 
     def test_the_label_of_the_owner_differs_from_the_executors(self):
-        # Slice B's OpenBao rules admit the executor's label. The readings in Selectors show no rule admits the owner's.
         label = owner()["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/name"]
         self.assertNotEqual(label, defaults(NETPOL)["network_policies_openbao_allow_executor_pod_label"])
 
@@ -147,19 +145,14 @@ class Accounts(unittest.TestCase):
 
 class Objects(unittest.TestCase):
     def test_the_two_services_select_pods_that_do_not_run_and_nothing_for_the_page_renders(self):
-        # Replicas are zero, so neither Service has endpoints. The page's Service, policies and ingress wait for G12.
         services = [d for d in all_docs() if d["kind"] == "Service"]
         self.assertEqual({(d["metadata"]["namespace"], d["spec"]["selector"]["app.kubernetes.io/name"], d["spec"]["ports"][0]["port"]) for d in services},
                          {(OWNER_NS, "approval-audit-owner", 9100), (APPROVAL_NS, "approval-service", 9200)})
         self.assertEqual([d["metadata"]["name"] for d in all_docs() if d["kind"] in {"NetworkPolicy", "Ingress"}], ["approval-audit-owner-allow-from-service"])
 
-    def test_the_owner_policy_admits_only_the_service_in_its_namespace(self):
-        policy = one("network.yml.j2", "NetworkPolicy", "approval-audit-owner-allow-from-service")
-        self.assertEqual(policy["metadata"]["namespace"], OWNER_NS)
-        self.assertEqual(policy["spec"]["ingress"], [{
-            "from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": APPROVAL_NS}},
-                      "podSelector": {"matchLabels": {"app.kubernetes.io/name": "approval-service"}}}],
-            "ports": [{"protocol": "TCP", "port": 9100}]}])
+    def test_the_owner_policy_admits_only_tcp_on_the_owners_port(self):
+        policy = one("network.yml.j2", "NetworkPolicy", OWN_POLICY)
+        self.assertEqual([(policy["metadata"]["namespace"], r["ports"]) for r in policy["spec"]["ingress"]], [(OWNER_NS, [{"protocol": "TCP", "port": 9100}])])
 
     def test_the_claims_of_the_service_render_and_the_record_volume_is_not_duplicated(self):
         claims = [(d["kind"], d["metadata"]["name"], d["metadata"]["namespace"]) for d in docs("volumes.yml.j2")]
@@ -233,7 +226,6 @@ def named(cluster, ns_ok, pod_selector):
 
 
 def reading(policy, cluster):
-    """What a policy selects (its pods) and what each peer selects (namespace and pod selector together)."""
     home = policy["metadata"]["namespace"]
     hit = named(cluster, lambda ns: ns == home, policy["spec"]["podSelector"])
     peers = [named(cluster, (lambda ns, peer=peer: matches(peer["namespaceSelector"], {"kubernetes.io/metadata.name": ns}))
@@ -253,10 +245,19 @@ EXPECTED = {  # policy: (pods it selects, pods each peer selects)
 }
 
 
+def unmodeled(policy):
+    """Selectors with a form other than matchLabels. The model doesn't read them, so they fail the check."""
+    peers = [p for rule in policy["spec"].get("ingress", []) for p in rule.get("from", [])]
+    return [s for s in [policy["spec"]["podSelector"]] + [p[k] for p in peers for k in ("podSelector", "namespaceSelector") if k in p] if set(s) - {"matchLabels"}]
+
+
 def selector_problems(cluster):
-    found, everyone = [], sorted((ns, p[NAME]) for ns, p in cluster)
+    found, everyone = [], sorted((ns, p[NAME]) for ns, p in cluster)  # the peer "every pod" of the executor's policy
     for policy in policies():
         name, got = policy["metadata"]["name"], reading(policy, cluster)
+        if unmodeled(policy):
+            found.append(f"{name} uses a selector form the test doesn't model: {unmodeled(policy)}")
+            continue
         want_hit, want_peers = EXPECTED.get(name, (None, None))  # a policy the table doesn't name never matches
         if got != (want_hit, [everyone] if want_peers == "every pod" else want_peers):
             found.append(f"{name} selects {got[0]} and admits {got[1]}")
