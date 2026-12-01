@@ -1,0 +1,51 @@
+{# Both Services select pods that don't exist, so they have no endpoints. #}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ approval_service_audit_owner_name | to_json }}
+  namespace: {{ approval_service_owner_namespace | to_json }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ approval_service_audit_owner_name | to_json }}
+  ports:
+    - name: owner
+      port: {{ approval_service_audit_owner_port | int }}
+      targetPort: {{ approval_service_audit_owner_port | int }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ approval_service_internal_service_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ approval_service_name | to_json }}
+  ports:
+    - name: internal
+      port: {{ approval_service_internal_port | int }}
+      targetPort: {{ approval_service_internal_port | int }}
+---
+{# Token review is the authorization. This policy narrows who can try: only the service's pods,
+   in the approval namespace, reach the owner's port (G5, "Who can reach the channel"). #}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ (approval_service_audit_owner_name ~ '-allow-from-service') | to_json }}
+  namespace: {{ approval_service_owner_namespace | to_json }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ approval_service_audit_owner_name | to_json }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ approval_service_namespace | to_json }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ approval_service_name | to_json }}
+      ports:
+        - protocol: TCP
+          port: {{ approval_service_audit_owner_port | int }}
