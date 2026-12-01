@@ -1,5 +1,8 @@
-{# Every value goes through to_json, so the bytes of each file arrive in the ConfigMap unchanged. #}
-{% set catalogue_text = lookup('ansible.builtin.file', role_path ~ '/files/catalogue.yml', rstrip=False) %}
+{# Every value goes through to_json, so the bytes of each file arrive in the ConfigMap unchanged.
+   The approval-service role renders its copy from this template and sets
+   openbao_catalogue_files_dir to this role's directory, because role_path names the caller. #}
+{% set files_dir = openbao_catalogue_files_dir | default(role_path) %}
+{% set catalogue_text = lookup('ansible.builtin.file', files_dir ~ '/files/catalogue.yml', rstrip=False) %}
 {% set catalogue = catalogue_text | from_yaml %}
 apiVersion: v1
 kind: ConfigMap
@@ -9,5 +12,5 @@ metadata:
 data:
   catalogue.yml: {{ catalogue_text | to_json }}
 {% for entry in catalogue.entries %}
-  {{ (entry.policy_file | basename) | to_json }}: {{ lookup('ansible.builtin.file', role_path ~ '/' ~ entry.policy_file, rstrip=False) | to_json }}
+  {{ (entry.policy_file | basename) | to_json }}: {{ lookup('ansible.builtin.file', files_dir ~ '/' ~ entry.policy_file, rstrip=False) | to_json }}
 {% endfor %}
