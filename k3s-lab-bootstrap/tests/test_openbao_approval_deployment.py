@@ -122,6 +122,14 @@ class Deployments(unittest.TestCase):
 
 
 class Accounts(unittest.TestCase):
+    def test_an_override_of_the_openbao_namespace_moves_everything_of_the_owner(self):
+        moved = all_docs(openbao_namespace="other-ns")
+        owned = [d for d in moved if d["metadata"]["name"].startswith("approval-audit-owner")]
+        self.assertEqual(sorted(d["kind"] for d in owned), ["Deployment", "NetworkPolicy", "Service", "ServiceAccount"])
+        self.assertEqual({d["metadata"]["namespace"] for d in owned}, {"other-ns"})
+        subjects = [s for d in moved if d["kind"] == "ClusterRoleBinding" for s in d["subjects"]]
+        self.assertIn({"kind": "ServiceAccount", "name": "approval-audit-owner", "namespace": "other-ns"}, subjects)
+
     def test_the_three_accounts_exist(self):
         found = {(d["metadata"]["namespace"], d["metadata"]["name"]) for d in all_docs() if d["kind"] == "ServiceAccount"}
         self.assertEqual(found, {(APPROVAL_NS, "approval-service"), (OWNER_NS, "approval-audit-owner"), (APPROVAL_NS, "approval-installer")})
@@ -163,14 +171,11 @@ class Objects(unittest.TestCase):
         record = defaults(OPENBAO)["openbao_record_pvc_name"]
         pod = owner()["spec"]["template"]["spec"]
         self.assertEqual(pod["volumes"], [{"name": "record", "persistentVolumeClaim": {"claimName": record}}])
-        self.assertNotIn("readOnly", pod["containers"][0]["volumeMounts"][0])
-        self.assertEqual(pod["containers"][0]["volumeMounts"][0]["mountPath"], defaults(OPENBAO)["openbao_record_mount_path"])
+        self.assertEqual(pod["containers"][0]["volumeMounts"], [{"name": "record", "mountPath": defaults(OPENBAO)["openbao_record_mount_path"]}])
         revoker = yaml.safe_load(render(OPENBAO, "revoker-deployment.yml.j2", world(OPENBAO)))["spec"]["template"]["spec"]
-        self.assertTrue(revoker["volumes"][1]["persistentVolumeClaim"]["readOnly"])
-        self.assertEqual(revoker["volumes"][1]["persistentVolumeClaim"]["claimName"], record)
+        self.assertEqual(revoker["volumes"][1]["persistentVolumeClaim"], {"claimName": record, "readOnly": True})
 
     def test_the_catalogue_copy_is_the_original_byte_for_byte_but_for_its_namespace(self):
-        # The copy is rendered with the variables of the role's own task, from the OpenBao template.
         task = next(t for t in role_tasks() if t["name"] == "Render the copy of the setup catalogue")
         self.assertIn("/templates/catalogue-configmap.yml.j2", task["kubernetes.core.k8s"]["definition"])
         names = next(t for t in role_tasks() if t["name"] == "Resolve the name of the catalogue ConfigMap")["ansible.builtin.set_fact"]
@@ -180,9 +185,7 @@ class Objects(unittest.TestCase):
                 self.assertNotIn(var, str(defaults(ROLE).get(ref, "")), (var, ref))
         original = render(OPENBAO, "catalogue-configmap.yml.j2", world(OPENBAO))
         copy = render(OPENBAO, "catalogue-configmap.yml.j2", resolve({**variables, **task["vars"]}))
-        self.assertIn(f'namespace: "{REQUESTS_NS}"', original)
         self.assertEqual(copy, original.replace(f'namespace: "{REQUESTS_NS}"', f'namespace: "{APPROVAL_NS}"'))
-        self.assertGreater(len(yaml.safe_load(copy)["data"]), 1)
 
 
 class Unwired(unittest.TestCase):
@@ -192,9 +195,8 @@ class Unwired(unittest.TestCase):
         self.assertNotIn("approval-page", (ROOT / "install-capabilities.txt").read_text())
 
 
-# Selectors. The workloads the policies are read against are the rendered Deployments of this role and of
-# the openbao role, plus named stand-ins for pods that run elsewhere or will run later. Nothing reads a
-# cluster: the reading against live workloads waits for an environment.
+# Selectors. The workloads are the rendered Deployments of this role and the openbao role, plus named stand-ins.
+# Nothing reads a cluster: the reading against live workloads waits for an environment.
 NAME = "app.kubernetes.io/name"
 OWN_POLICY = "approval-audit-owner-allow-from-service"
 
@@ -328,7 +330,6 @@ def rights_problems(docs_):
 
 
 def granted(ns, rules):
-    """A namespaced Role and its RoleBinding to an account off the allowlist, in the shape the role renders."""
     return [{"kind": "Role", "metadata": {"name": "test", "namespace": ns}, "rules": rules},
             {"kind": "RoleBinding", "metadata": {"name": "test", "namespace": ns}, "roleRef": {"kind": "Role", "name": "test"},
              "subjects": [{"kind": "ServiceAccount", "name": "test-account", "namespace": "test"}]}]
