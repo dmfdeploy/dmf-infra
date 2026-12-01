@@ -61,6 +61,12 @@
     state: present
     definition: "{{ lookup('template', 'volumes.yml.j2') | from_yaml_all | list }}"
 
+# The default of the name reads openbao_catalogue_configmap_name, which the next task sets
+# for the shared template. Resolve the name here, once, so no task variable refers back to itself.
+- name: Resolve the name of the catalogue ConfigMap
+  ansible.builtin.set_fact:
+    approval_service_catalogue_name_resolved: "{{ approval_service_catalogue_configmap_name }}"
+
 - name: Render the copy of the setup catalogue
   kubernetes.core.k8s:
     kubeconfig: /etc/rancher/k3s/k3s.yaml
@@ -68,7 +74,7 @@
     definition: "{{ lookup('template', approval_service_openbao_role_dir ~ '/templates/catalogue-configmap.yml.j2') | from_yaml }}"
   vars:
     openbao_catalogue_files_dir: "{{ approval_service_openbao_role_dir }}"
-    openbao_catalogue_configmap_name: "{{ approval_service_catalogue_configmap_name }}"
+    openbao_catalogue_configmap_name: "{{ approval_service_catalogue_name_resolved }}"
     openbao_setup_requests_namespace: "{{ approval_service_namespace }}"
 
 - name: Create the audit owner and the service

@@ -3,6 +3,7 @@
 Everything runs on rendered objects. No check reads a cluster. Run it with the Python of Ansible.
 The file name starts with `test_openbao_` so the CI shards that take that glob collect it.
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -200,8 +201,13 @@ class Objects(unittest.TestCase):
         # The copy is rendered with the variables of the role's own task, from the OpenBao template.
         task = next(t for t in role_tasks() if t["name"] == "Render the copy of the setup catalogue")
         self.assertIn("/templates/catalogue-configmap.yml.j2", task["kubernetes.core.k8s"]["definition"])
+        names = next(t for t in role_tasks() if t["name"] == "Resolve the name of the catalogue ConfigMap")["ansible.builtin.set_fact"]
+        variables = {**world(ROLE), **fill(Templar(loader=LOADER, variables=world(ROLE)), names)}
+        for var, value in task["vars"].items():  # no task variable may refer back to itself, even through a default
+            for ref in re.findall(r"approval_service_\w+", value):
+                self.assertNotIn(var, str(defaults(ROLE).get(ref, "")), (var, ref))
         original = render(OPENBAO, "catalogue-configmap.yml.j2", world(OPENBAO))
-        copy = render(OPENBAO, "catalogue-configmap.yml.j2", resolve({**world(ROLE), **task["vars"]}))
+        copy = render(OPENBAO, "catalogue-configmap.yml.j2", resolve({**variables, **task["vars"]}))
         self.assertIn(f'namespace: "{REQUESTS_NS}"', original)
         self.assertEqual(copy, original.replace(f'namespace: "{REQUESTS_NS}"', f'namespace: "{APPROVAL_NS}"'))
         self.assertGreater(len(yaml.safe_load(copy)["data"]), 1)
