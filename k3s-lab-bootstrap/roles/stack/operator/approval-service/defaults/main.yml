@@ -1,0 +1,68 @@
+---
+# The approval service's objects, rendered at zero replicas (D10 of the operator-unlock
+# build plan). No playbook includes this role until D12, which sets the replica values,
+# the page and the capability line together. Until then no pod runs.
+
+# The public tier (the service) runs here. The audit owner runs in the OpenBao namespace,
+# because it mounts the record volume.
+approval_service_namespace: dmf-approval
+approval_service_owner_namespace: "{{ approval_service_openbao_defaults.openbao_namespace }}"
+
+# The slim image that dmf-init's release R1 publishes, by digest. The value has no default:
+# no digest exists before R1, and the role stops while it is empty.
+approval_service_image: ""
+
+# Replicas. Both default to zero. The owner never runs more than one: two owners on the
+# record volume would be two writers (G5, "One writer").
+approval_service_replicas: 0
+approval_service_audit_owner_replicas: 0
+
+# Names. The pod label is the name label, and the NetworkPolicies select on it. The audit
+# owner's label differs from the approval executor's, so the OpenBao ingress rules in
+# roles/base/network-policies don't admit it.
+approval_service_name: approval-service
+approval_service_audit_owner_name: approval-audit-owner
+approval_service_installer_service_account: approval-installer
+approval_service_internal_service_name: approval-service-internal
+approval_service_token_review_cluster_role: approval-token-review
+
+# The ports of the audit owner and of the service's internal listener have no default. The
+# listeners come from D5 and D6, and the plan fixes no number. Set both to integers.
+approval_service_audit_owner_port: ""
+approval_service_internal_port: ""
+
+# The service takes the image's own command until D6 gives it one. A non-empty list replaces it.
+approval_service_command: []
+
+# The record volume of the approval executor is the one record volume. The audit owner
+# mounts it read-write, and the revoker keeps its read-only mount. This role reads the
+# claim name, the node and the mount path from the OpenBao role's defaults and honours
+# an inventory override of the OpenBao variables.
+approval_service_openbao_role_dir: "{{ role_path }}/../openbao"
+approval_service_record_pvc_name: "{{ openbao_record_pvc_name | default(approval_service_openbao_defaults.openbao_record_pvc_name) }}"
+approval_service_record_node: "{{ openbao_record_node | default(approval_service_openbao_defaults.openbao_record_node) }}"
+approval_service_record_mount_path: "{{ openbao_record_mount_path | default(approval_service_openbao_defaults.openbao_record_mount_path) }}"
+
+# The service's own volumes, empty until the service runs. Losing the state volume means a
+# rebuild (decisions 64 and 79). Both claims sit on the record node.
+approval_service_storage_class: "{{ dmf_storage_class | default('longhorn') }}"
+approval_service_state_pvc_name: approval-state
+approval_service_state_size: 1Gi
+approval_service_state_mount_path: /state
+approval_service_counter_pvc_name: approval-counter
+approval_service_counter_size: 256Mi
+approval_service_counter_mount_path: /counter
+
+# The copy of the setup catalogue, rendered from the OpenBao role's template.
+approval_service_catalogue_configmap_name: "{{ openbao_catalogue_configmap_name | default(approval_service_openbao_defaults.openbao_catalogue_configmap_name) }}"
+approval_service_catalogue_mount_path: /catalogue
+
+# The projected token that the service sends to the audit owner: audience `approval-audit-owner`,
+# lifetime 600 seconds, the shortest the API server allows. The service reads the file on every call.
+approval_service_owner_token_mount_path: /var/run/secrets/approval-audit-owner
+approval_service_token_seconds: 600
+
+approval_service_cpu_request: 25m
+approval_service_memory_request: 64Mi
+approval_service_cpu_limit: 250m
+approval_service_memory_limit: 128Mi

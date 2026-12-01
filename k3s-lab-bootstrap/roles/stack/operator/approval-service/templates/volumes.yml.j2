@@ -1,0 +1,28 @@
+{# Empty until the service runs. Both claims sit on the record node through the nodeSelector
+   of the service's pod, as the record volume does. The record volume itself belongs to the
+   OpenBao role, and this role creates no second one. #}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ approval_service_state_pvc_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ approval_service_storage_class | to_json }}
+  resources:
+    requests:
+      storage: {{ approval_service_state_size | to_json }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ approval_service_counter_pvc_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: {{ approval_service_storage_class | to_json }}
+  resources:
+    requests:
+      storage: {{ approval_service_counter_size | to_json }}

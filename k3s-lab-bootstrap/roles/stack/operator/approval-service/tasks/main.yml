@@ -1,0 +1,89 @@
+---
+# The approval service's objects at zero replicas. Nothing includes this role until D12.
+# The two ClusterRole-bound accounts can only review tokens (templates/access.yml.j2). The
+# installer gets no Role: its administrator credential already mints a token and
+# port-forwards (G5, "The installer's mint and port-forward").
+
+- name: Read the OpenBao role's defaults for the record volume and the catalogue
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../openbao/defaults/main.yml"
+    name: approval_service_openbao_defaults
+
+- name: Refuse an empty image
+  ansible.builtin.assert:
+    that: approval_service_image | length > 0
+    fail_msg: >-
+      approval_service_image is empty. Set it to the slim image of dmf-init's release R1,
+      by digest. The role has no default image.
+
+- name: Refuse a missing port
+  ansible.builtin.assert:
+    that:
+      - approval_service_audit_owner_port | string is match('^[0-9]+$')
+      - approval_service_internal_port | string is match('^[0-9]+$')
+    fail_msg: >-
+      approval_service_audit_owner_port and approval_service_internal_port must be
+      integers. The role has no default for either: the listeners come from D5 and D6.
+
+- name: Refuse a record volume without a node
+  ansible.builtin.assert:
+    that: approval_service_record_node | length > 0
+    fail_msg: >-
+      The record node is empty. Set openbao_record_node to the Kubernetes node that holds
+      the audit record: the audit owner, the service and the revoker all run there.
+
+- name: Refuse more than one audit owner
+  ansible.builtin.assert:
+    that: approval_service_audit_owner_replicas | int <= 1
+    fail_msg: >-
+      approval_service_audit_owner_replicas must be 0 or 1. A second owner on the record
+      volume would be a second writer.
+
+- name: Create the approval namespace
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ approval_service_namespace }}"
+
+- name: Create the accounts and the token-review rights
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition: "{{ lookup('template', 'access.yml.j2') | from_yaml_all | list }}"
+
+- name: Create the volume claims of the service
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition: "{{ lookup('template', 'volumes.yml.j2') | from_yaml_all | list }}"
+
+- name: Render the copy of the setup catalogue
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition: "{{ lookup('template', approval_service_openbao_role_dir ~ '/templates/catalogue-configmap.yml.j2') | from_yaml }}"
+  vars:
+    openbao_catalogue_files_dir: "{{ approval_service_openbao_role_dir }}"
+    openbao_catalogue_configmap_name: "{{ approval_service_catalogue_configmap_name }}"
+    openbao_setup_requests_namespace: "{{ approval_service_namespace }}"
+
+- name: Create the audit owner and the service
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition: "{{ lookup('template', item) | from_yaml }}"
+  loop:
+    - deployment-audit-owner.yml.j2
+    - deployment-service.yml.j2
+
+# Both Services have no endpoints while no pod runs. The page's Service, its policy and the
+# ingress wait for G12, which fixes the page's port and mechanism.
+- name: Create the Services and the network policy
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition: "{{ lookup('template', 'network.yml.j2') | from_yaml_all | list }}"

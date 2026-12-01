@@ -1,0 +1,89 @@
+{# The approval service. It has zero replicas until D12 and the strategy Recreate. Its pod is
+   pinned to the record node with the audit owner's, because both hold node-local volumes.
+   The pod keeps its account token, because the internal listener calls token review for the
+   installer. The token it sends to the audit owner is projected with that receiver's
+   audience. #}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ approval_service_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+  labels:
+    app.kubernetes.io/name: {{ approval_service_name | to_json }}
+spec:
+  replicas: {{ approval_service_replicas | int }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ approval_service_name | to_json }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ approval_service_name | to_json }}
+    spec:
+      serviceAccountName: {{ approval_service_name | to_json }}
+      nodeSelector:
+        kubernetes.io/hostname: {{ approval_service_record_node | to_json }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: approval-service
+          image: {{ approval_service_image | to_json }}
+{% if approval_service_command | length > 0 %}
+          command: {{ approval_service_command | to_json }}
+{% endif %}
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          ports:
+            - name: internal
+              containerPort: {{ approval_service_internal_port | int }}
+          resources:
+            requests:
+              cpu: {{ approval_service_cpu_request | to_json }}
+              memory: {{ approval_service_memory_request | to_json }}
+            limits:
+              cpu: {{ approval_service_cpu_limit | to_json }}
+              memory: {{ approval_service_memory_limit | to_json }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: state
+              mountPath: {{ approval_service_state_mount_path | to_json }}
+            - name: counter
+              mountPath: {{ approval_service_counter_mount_path | to_json }}
+            - name: catalogue
+              mountPath: {{ approval_service_catalogue_mount_path | to_json }}
+              readOnly: true
+            - name: owner-token
+              mountPath: {{ approval_service_owner_token_mount_path | to_json }}
+              readOnly: true
+      volumes:
+        - name: state
+          persistentVolumeClaim:
+            claimName: {{ approval_service_state_pvc_name | to_json }}
+        - name: counter
+          persistentVolumeClaim:
+            claimName: {{ approval_service_counter_pvc_name | to_json }}
+        - name: catalogue
+          configMap:
+            name: {{ approval_service_catalogue_configmap_name | to_json }}
+            defaultMode: 0444
+        - name: owner-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  audience: {{ approval_service_audit_owner_name | to_json }}
+                  expirationSeconds: {{ approval_service_token_seconds | int }}
+                  path: token

@@ -1,0 +1,45 @@
+{# The three accounts. None has an OpenBao role: the Kubernetes-auth roles of the OpenBao
+   role don't name them (decision 99). The installer gets no Role or RoleBinding. #}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ approval_service_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ approval_service_audit_owner_name | to_json }}
+  namespace: {{ approval_service_owner_namespace | to_json }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ approval_service_installer_service_account | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+---
+{# One right: review a token. It reaches no token and no pod. #}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ approval_service_token_review_cluster_role | to_json }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ approval_service_token_review_cluster_role | to_json }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ approval_service_token_review_cluster_role | to_json }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ approval_service_audit_owner_name | to_json }}
+    namespace: {{ approval_service_owner_namespace | to_json }}
+  - kind: ServiceAccount
+    name: {{ approval_service_name | to_json }}
+    namespace: {{ approval_service_namespace | to_json }}
