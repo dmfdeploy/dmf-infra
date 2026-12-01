@@ -4,9 +4,9 @@
 # the page and the capability line together. Until then no pod runs.
 
 # The public tier (the service) runs here. The audit owner runs in the OpenBao namespace,
-# because it mounts the record volume.
+# because it mounts the record volume. An inventory override of openbao_namespace moves it.
 approval_service_namespace: dmf-approval
-approval_service_owner_namespace: "{{ approval_service_openbao_defaults.openbao_namespace }}"
+approval_service_owner_namespace: "{{ openbao_namespace | default(approval_service_openbao_defaults.openbao_namespace) }}"
 
 # The slim image that dmf-init's release R1 publishes, by digest. The value has no default:
 # no digest exists before R1, and the role stops while it is empty.
