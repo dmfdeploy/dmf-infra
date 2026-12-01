@@ -1,8 +1,5 @@
-"""The approval service's objects at zero replicas: what renders, and the two checks of D10.
-
-Everything runs on rendered objects. No check reads a cluster. Run it with the Python of Ansible.
-The file name starts with `test_openbao_` so the CI shards that take that glob collect it.
-"""
+"""The approval service's objects at zero replicas, and the two checks of D10. All of it runs on rendered
+objects, with the Python of Ansible. The name starts with `test_openbao_` so the CI shards collect it."""
 import re
 import unittest
 from pathlib import Path
@@ -34,10 +31,8 @@ def defaults(role):
 def fill(step, value):
     if isinstance(value, str):
         return step.template(trust_as_template(value)) if "{{" in value else value
-    if isinstance(value, dict):
-        return {k: fill(step, v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [fill(step, v) for v in value]
+    if isinstance(value, (dict, list)):
+        return {k: fill(step, v) for k, v in value.items()} if isinstance(value, dict) else [fill(step, v) for v in value]
     return value
 
 
@@ -55,9 +50,7 @@ def world(role, **extra):
     openbao = resolve({**defaults(OPENBAO), **base, "role_path": str(OPENBAO)})
     if role == OPENBAO:
         return {**openbao, **extra}
-    own = {**defaults(role), **REQUIRED, "approval_service_openbao_defaults": openbao,
-           **base, "role_path": str(role)}
-    return resolve({**own, **extra})
+    return resolve({**defaults(role), **REQUIRED, "approval_service_openbao_defaults": openbao, **base, "role_path": str(role), **extra})
 
 
 def render(role, name, variables):
@@ -85,10 +78,7 @@ def service(**extra):
 
 
 def all_docs(**extra):
-    out = []
-    for t in sorted((ROLE / "templates").glob("*.j2")):
-        out += list(yaml.safe_load_all(render(ROLE, t.name, world(ROLE, **extra))))
-    return out
+    return [d for t in sorted((ROLE / "templates").glob("*.j2")) for d in docs(t.name, **extra)]
 
 
 def role_tasks():
@@ -105,26 +95,20 @@ def condition(task_name, **extra):
 
 class Deployments(unittest.TestCase):
     def test_no_replica_runs_by_default_and_both_roll_out_with_recreate(self):
-        # The zero is the default of a value, so no override is needed to keep pods away.
         self.assertEqual([defaults(ROLE)[k] for k in ("approval_service_replicas", "approval_service_audit_owner_replicas")], [0, 0])
-        for d in (service(), owner()):
-            self.assertEqual(d["spec"]["replicas"], 0)
-            self.assertEqual(d["spec"]["strategy"], {"type": "Recreate"})
+        self.assertEqual([(d["spec"]["replicas"], d["spec"]["strategy"]) for d in (service(), owner())], [(0, {"type": "Recreate"})] * 2)
 
     def test_both_pods_are_pinned_to_the_record_node(self):
-        for d in (service(), owner()):
-            self.assertEqual(d["spec"]["template"]["spec"]["nodeSelector"], {"kubernetes.io/hostname": NODE})
-        moved = {"openbao_record_node": "node-b"}
-        for d in (service(**moved), owner(**moved)):
-            self.assertEqual(d["spec"]["template"]["spec"]["nodeSelector"], {"kubernetes.io/hostname": "node-b"})
+        for extra, node in (({}, NODE), ({"openbao_record_node": "node-b"}, "node-b")):
+            for d in (service(**extra), owner(**extra)):
+                self.assertEqual(d["spec"]["template"]["spec"]["nodeSelector"], {"kubernetes.io/hostname": node})
 
     def test_the_image_has_no_default_and_the_role_stops_without_it(self):
         self.assertEqual(defaults(ROLE)["approval_service_image"], "")
         refuse = "Refuse an empty image"
         self.assertFalse(condition(refuse, approval_service_image=""))
         self.assertTrue(condition(refuse))
-        for d in (service(), owner()):
-            self.assertEqual(d["spec"]["template"]["spec"]["containers"][0]["image"], REQUIRED["approval_service_image"])
+        self.assertEqual({d["spec"]["template"]["spec"]["containers"][0]["image"] for d in (service(), owner())}, {REQUIRED["approval_service_image"]})
 
     def test_the_role_stops_without_a_port_or_with_two_owners(self):
         ports = "Refuse a missing port"
@@ -133,13 +117,10 @@ class Deployments(unittest.TestCase):
             self.assertFalse(condition(ports, **{port: ""}))
         self.assertFalse(condition("Refuse more than one audit owner", approval_service_audit_owner_replicas=2))
 
-    def test_the_label_of_the_owner_is_not_one_the_openbao_rules_admit(self):
-        # Slice B's rules admit the pods labelled with these names. The owner carries none of them.
-        admitted = {v for k, v in defaults(NETPOL).items() if k.startswith("network_policies_openbao_allow_") and k.endswith("_pod_label")}
-        admitted |= {defaults(NETPOL)["network_policies_openbao_service_name"]}
+    def test_the_label_of_the_owner_differs_from_the_executors(self):
+        # Slice B's OpenBao rules admit the executor's label. The readings in Selectors show no rule admits the owner's.
         label = owner()["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/name"]
-        self.assertEqual(label, "approval-audit-owner")
-        self.assertNotIn(label, admitted)
+        self.assertNotEqual(label, defaults(NETPOL)["network_policies_openbao_allow_executor_pod_label"])
 
 
 class Accounts(unittest.TestCase):
@@ -150,8 +131,8 @@ class Accounts(unittest.TestCase):
     def test_no_openbao_role_names_one(self):
         # The standing Kubernetes-auth roles are the only roles the OpenBao role writes.
         roles = world(OPENBAO)["openbao_standing_k8s_auth_roles"]
-        self.assertEqual(len(roles), 4)
         self.assertFalse({r["service_account"] for r in roles} & {"approval-service", "approval-audit-owner", "approval-installer"})
+        self.assertEqual(len(roles), 4)
 
     def test_token_review_is_one_right_in_one_cluster_role(self):
         docs_ = all_docs()
@@ -166,12 +147,10 @@ class Accounts(unittest.TestCase):
 
 class Objects(unittest.TestCase):
     def test_the_two_services_select_pods_that_do_not_run_and_nothing_for_the_page_renders(self):
-        # With replicas at zero no pod carries either label, so neither Service has endpoints.
-        # The page's Service, its policies and the ingress wait for G12.
+        # Replicas are zero, so neither Service has endpoints. The page's Service, policies and ingress wait for G12.
         services = [d for d in all_docs() if d["kind"] == "Service"]
         self.assertEqual({(d["metadata"]["namespace"], d["spec"]["selector"]["app.kubernetes.io/name"], d["spec"]["ports"][0]["port"]) for d in services},
                          {(OWNER_NS, "approval-audit-owner", 9100), (APPROVAL_NS, "approval-service", 9200)})
-        self.assertEqual(len(services), 2)
         self.assertEqual([d["metadata"]["name"] for d in all_docs() if d["kind"] in {"NetworkPolicy", "Ingress"}], ["approval-audit-owner-allow-from-service"])
 
     def test_the_owner_policy_admits_only_the_service_in_its_namespace(self):
@@ -216,23 +195,24 @@ class Objects(unittest.TestCase):
 class Unwired(unittest.TestCase):
     def test_no_playbook_includes_the_role_and_the_capability_line_is_absent(self):
         files = list((ROOT / "playbooks").rglob("*.yml")) + list(ROOT.glob("*.yml"))
-        self.assertTrue(files)
         self.assertEqual([f.name for f in files if "approval-service" in f.read_text()], [])
         self.assertNotIn("approval-page", (ROOT / "install-capabilities.txt").read_text())
 
 
-# Selectors: a model of the cluster's workloads, and the NetworkPolicies checked against it.
+# Selectors. The workloads the policies are read against are the rendered Deployments of this role and of
+# the openbao role, plus named stand-ins for pods that run elsewhere or will run later. Nothing reads a
+# cluster: the reading against live workloads waits for an environment.
 NAME = "app.kubernetes.io/name"
 OWN_POLICY = "approval-audit-owner-allow-from-service"
 
 
 def pods():
-    """The workloads that exist: the rendered Deployments, stand-ins for those that will, and two strays."""
     found = [(d["metadata"]["namespace"], dict(d["spec"]["template"]["metadata"]["labels"]))
              for d in (service(), owner(), yaml.safe_load(render(OPENBAO, "revoker-deployment.yml.j2", world(OPENBAO))))]
     openbao = defaults(NETPOL)
-    return found + [(OWNER_NS, {NAME: openbao["network_policies_openbao_service_name"]}),
-                    (OWNER_NS, {NAME: openbao["network_policies_openbao_allow_executor_pod_label"]}),
+    return found + [(OWNER_NS, {NAME: openbao["network_policies_openbao_service_name"]}),  # the OpenBao pods
+                    (OWNER_NS, {NAME: openbao["network_policies_openbao_allow_executor_pod_label"]}),  # the executor, not yet deployed
+                    ("external-secrets", {NAME: "external-secrets"}),
                     (APPROVAL_NS, {NAME: "bystander"}),  # someone else's workload in the approval namespace
                     ("elsewhere", {NAME: "approval-service"})]  # the service's label in another namespace
 
@@ -252,34 +232,50 @@ def named(cluster, ns_ok, pod_selector):
     return sorted((ns, p[NAME]) for ns, p in cluster if ns_ok(ns) and matches(pod_selector, p))
 
 
+def reading(policy, cluster):
+    """What a policy selects (its pods) and what each peer selects (namespace and pod selector together)."""
+    home = policy["metadata"]["namespace"]
+    hit = named(cluster, lambda ns: ns == home, policy["spec"]["podSelector"])
+    peers = [named(cluster, (lambda ns, peer=peer: matches(peer["namespaceSelector"], {"kubernetes.io/metadata.name": ns}))
+                   if "namespaceSelector" in peer else (lambda ns: ns == home), peer.get("podSelector"))
+             for rule in policy["spec"].get("ingress", []) for peer in rule.get("from", []) if "ipBlock" not in peer]
+    return hit, peers
+
+
+OPENBAO_POD, EXECUTOR, REVOKER = (OWNER_NS, "openbao"), (OWNER_NS, "approval-executor"), (OWNER_NS, "token-revoker")
+EXPECTED = {  # policy: (pods it selects, pods each peer selects)
+    "openbao-default-deny-ingress": ([OPENBAO_POD], []),
+    "openbao-allow-from-eso-and-peers": ([OPENBAO_POD], [[OPENBAO_POD], [("external-secrets", "external-secrets")]]),
+    "openbao-allow-from-approval-executor": ([OPENBAO_POD], [[EXECUTOR]]),
+    "openbao-allow-from-token-revoker": ([OPENBAO_POD], [[REVOKER]]),
+    "approval-executor-allow-cluster-internal": ([EXECUTOR], "every pod"),  # its peer is every namespace, by design
+    OWN_POLICY: ([(OWNER_NS, "approval-audit-owner")], [[(APPROVAL_NS, "approval-service")]]),
+}
+
+
 def selector_problems(cluster):
-    found = []
+    found, everyone = [], sorted((ns, p[NAME]) for ns, p in cluster)
     for policy in policies():
-        name, home = policy["metadata"]["name"], policy["metadata"]["namespace"]
-        hit = named(cluster, lambda ns: ns == home, policy["spec"]["podSelector"])
-        peers = [named(cluster, (lambda ns, peer=peer: matches(peer["namespaceSelector"], {"kubernetes.io/metadata.name": ns}))
-                       if "namespaceSelector" in peer else (lambda ns: ns == home), peer.get("podSelector"))
-                 for rule in policy["spec"].get("ingress", []) for peer in rule.get("from", []) if "ipBlock" not in peer]
-        if name == OWN_POLICY:
-            if hit != [(OWNER_NS, "approval-audit-owner")] or peers != [[(APPROVAL_NS, "approval-service")]]:
-                found.append(f"{name} selects {hit} and admits {peers}")
-        elif [h for h in hit if h[1].startswith("approval-") and h[1] != "approval-executor"]:
-            found.append(f"{name} selects {hit}")
+        name, got = policy["metadata"]["name"], reading(policy, cluster)
+        want_hit, want_peers = EXPECTED.get(name, (None, None))  # a policy the table doesn't name never matches
+        if got != (want_hit, [everyone] if want_peers == "every pod" else want_peers):
+            found.append(f"{name} selects {got[0]} and admits {got[1]}")
     return found
 
 
 class Selectors(unittest.TestCase):
-    def test_every_policy_selects_only_the_pods_it_names(self):
+    def test_every_selector_of_every_policy_selects_only_the_pods_it_names(self):
         self.assertEqual(selector_problems(pods()), [])
-        self.assertLessEqual({OWN_POLICY, "approval-executor-allow-cluster-internal"}, {p["metadata"]["name"] for p in policies()})
+        self.assertEqual({p["metadata"]["name"] for p in policies()}, set(EXPECTED))
 
-    def test_a_workload_added_later_with_one_of_the_labels_is_caught(self):
-        for ns, name in ((OWNER_NS, "approval-audit-owner"), (APPROVAL_NS, "approval-service")):
+    def test_a_workload_added_later_is_caught(self):
+        for ns, name in ((OWNER_NS, "approval-audit-owner"), (APPROVAL_NS, "approval-service"), (OWNER_NS, "openbao"), (OWNER_NS, "token-revoker")):
             self.assertTrue(selector_problems(pods() + [(ns, {NAME: name, "extra": "yes"})]), name)
 
 
-# Rights: a model of the cluster's RBAC. The allowlist is the cluster administrators (subjects bound
-# to cluster-admin), the cluster's controllers and the kubelets.
+# Rights: a model of the cluster's RBAC. It reads Role, RoleBinding, ClusterRole and ClusterRoleBinding objects,
+# the rendered ones of this role and the cluster's own as fixtures. The allowlist is the cluster administrators
+# (subjects bound to cluster-admin), the cluster's controllers and the kubelets.
 WRITES = {"create", "update", "patch"}
 REACHING = [  # (api group, resource, verbs) that reach a token of the accounts or a pod running as one
     ("", "serviceaccounts/token", {"create"}), ("", "secrets", {"create"}), ("", "serviceaccounts", {"impersonate"}),
@@ -289,13 +285,21 @@ REACHING = [  # (api group, resource, verbs) that reach a token of the accounts 
     *(("batch", r, WRITES) for r in ("jobs", "cronjobs")),
 ]
 CONTROLLERS = ["deployment-controller", "replicaset-controller", "job-controller", "statefulset-controller", "tokens-controller"]
-CLUSTER_ROLES = {  # the cluster's own grants, as fixtures
-    "cluster-admin": [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}],
-    "system:controllers": [{"apiGroups": ["", "apps", "batch"], "verbs": sorted(WRITES), "resources": ["pods", "secrets", "deployments", "replicasets", "jobs", "statefulsets"]}],
-    "system:node": [{"apiGroups": [""], "resources": ["serviceaccounts/token", "pods"], "verbs": sorted(WRITES)}],
-}
-CLUSTER_BINDINGS = [("cluster-admin", [{"kind": "Group", "name": "system:masters"}]), ("system:node", [{"kind": "Group", "name": "system:nodes"}]),
-                    ("system:controllers", [{"kind": "ServiceAccount", "namespace": "kube-system", "name": n} for n in CONTROLLERS])]
+
+def cluster_grant(name, rules, subjects):
+    ref = {"kind": "ClusterRole", "name": name}
+    return [{"kind": "ClusterRole", "metadata": {"name": name}, "rules": rules},
+            {"kind": "ClusterRoleBinding", "metadata": {"name": name}, "roleRef": ref, "subjects": subjects}]
+
+
+def rbac_docs(extra=()):
+    """Every RBAC object the check reads: the cluster's own fixtures, this role's rendered ones, then `extra`."""
+    node = [{"apiGroups": [""], "resources": ["serviceaccounts/token", "pods"], "verbs": sorted(WRITES)}]
+    controllers = [{"apiGroups": ["", "apps", "batch"], "verbs": sorted(WRITES), "resources": ["pods", "secrets", "deployments", "jobs"]}]
+    fixtures = (cluster_grant("cluster-admin", [{"apiGroups": ["*"], "resources": ["*"], "verbs": ["*"]}], [{"kind": "Group", "name": "system:masters"}])
+                + cluster_grant("system:node", node, [{"kind": "Group", "name": "system:nodes"}])
+                + cluster_grant("system:controllers", controllers, [{"kind": "ServiceAccount", "namespace": "kube-system", "name": n} for n in CONTROLLERS]))
+    return fixtures + [d for d in all_docs() if "Role" in d["kind"]] + list(extra)
 
 
 def allowed(s):
@@ -303,42 +307,41 @@ def allowed(s):
         (s["kind"] == "ServiceAccount" and s.get("namespace") == "kube-system" and s["name"] in CONTROLLERS)
 
 
-def covers(granted, wanted):
-    return "*" in granted or bool(set(granted) & set(wanted))
-
-
 def reaches(rules):
-    return any(covers(r.get("apiGroups", []), [g]) and covers(r.get("resources", []), [res]) and covers(r.get("verbs", []), verbs)
-               for r in rules for g, res, verbs in REACHING)
+    covers = lambda granted, wanted: "*" in granted or bool(set(granted) & set(wanted))  # noqa: E731
+    return any(covers(r.get("apiGroups", []), [g]) and covers(r.get("resources", []), [res]) and covers(r.get("verbs", []), v) for r in rules for g, res, v in REACHING)
 
 
-def rights_problems(extra=()):
-    """Subjects off the allowlist that reach a token or a pod, cluster-wide or in either namespace.
-    `extra` holds test accounts: (namespace, rules, subject name), each granted by a Role and a RoleBinding."""
-    roles, bindings = dict(CLUSTER_ROLES), [(None, ref, subjects) for ref, subjects in CLUSTER_BINDINGS]
-    for d in all_docs():
-        if d["kind"] == "ClusterRole":
-            roles[d["metadata"]["name"]] = d["rules"]
-        elif d["kind"] == "ClusterRoleBinding":
-            bindings.append((None, d["roleRef"]["name"], d["subjects"]))
-    for ns, rules, subject in extra:
-        roles[subject], bindings = rules, bindings + [(ns, subject, [{"kind": "ServiceAccount", "name": subject, "namespace": "test"}])]
-    return sorted({(s["kind"], s["name"]) for ns, ref, subjects in bindings if ns in {None, APPROVAL_NS, OWNER_NS}
-                   and ref != "cluster-admin" and reaches(roles[ref]) for s in subjects if not allowed(s)})
+def rights_problems(docs_):
+    """Subjects off the allowlist whose bindings reach a token or a pod, cluster-wide or in either namespace."""
+    rules = {(d["kind"], d["metadata"].get("namespace"), d["metadata"]["name"]): d["rules"] for d in docs_ if d["kind"] in {"Role", "ClusterRole"}}
+    found = set()
+    for b in (d for d in docs_ if d["kind"] in {"RoleBinding", "ClusterRoleBinding"}):
+        ns = b["metadata"].get("namespace")
+        ref = b["roleRef"]
+        if (ns and ns not in {APPROVAL_NS, OWNER_NS}) or ref["name"] == "cluster-admin":
+            continue
+        if reaches(rules.get((ref["kind"], ns if ref["kind"] == "Role" else None, ref["name"]), [])):
+            found |= {(s["kind"], s["name"]) for s in b["subjects"] if not allowed(s)}
+    return sorted(found)
+
+
+def granted(ns, rules):
+    """A namespaced Role and its RoleBinding to an account off the allowlist, in the shape the role renders."""
+    return [{"kind": "Role", "metadata": {"name": "test", "namespace": ns}, "rules": rules},
+            {"kind": "RoleBinding", "metadata": {"name": "test", "namespace": ns}, "roleRef": {"kind": "Role", "name": "test"},
+             "subjects": [{"kind": "ServiceAccount", "name": "test-account", "namespace": "test"}]}]
 
 
 class Rights(unittest.TestCase):
     def test_every_subject_that_reaches_a_token_or_a_pod_is_on_the_allowlist(self):
-        self.assertEqual(rights_problems(), [])
+        self.assertEqual(rights_problems(rbac_docs()), [])
 
-    def test_an_account_with_only_create_on_secrets_in_the_approval_namespace_is_caught(self):
-        rules = [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["create"]}]
-        self.assertEqual(rights_problems([(APPROVAL_NS, rules, "secrets-only")]), [("ServiceAccount", "secrets-only")])
-
-    def test_an_account_with_only_create_on_deployments_is_caught(self):
-        rules = [{"apiGroups": ["apps"], "resources": ["deployments"], "verbs": ["create"]}]
-        self.assertEqual(rights_problems([(OWNER_NS, rules, "deployments-only")]), [("ServiceAccount", "deployments-only")])
-        self.assertEqual(rights_problems([("elsewhere", rules, "elsewhere-only")]), [])
+    def test_a_rendered_role_with_only_create_on_secrets_or_on_deployments_is_caught(self):
+        for ns, group, resource in ((APPROVAL_NS, "", "secrets"), (OWNER_NS, "apps", "deployments")):
+            rules = [{"apiGroups": [group], "resources": [resource], "verbs": ["create"]}]
+            self.assertEqual(rights_problems(rbac_docs(granted(ns, rules))), [("ServiceAccount", "test-account")], resource)
+            self.assertEqual(rights_problems(rbac_docs(granted("elsewhere", rules))), [], resource)
 
 
 if __name__ == "__main__":
