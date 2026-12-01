@@ -185,7 +185,9 @@ class Objects(unittest.TestCase):
                 self.assertNotIn(var, str(defaults(ROLE).get(ref, "")), (var, ref))
         original = render(OPENBAO, "catalogue-configmap.yml.j2", world(OPENBAO))
         copy = render(OPENBAO, "catalogue-configmap.yml.j2", resolve({**variables, **task["vars"]}))
+        self.assertIn(f'namespace: "{REQUESTS_NS}"', original)  # without it the replace below is a no-op
         self.assertEqual(copy, original.replace(f'namespace: "{REQUESTS_NS}"', f'namespace: "{APPROVAL_NS}"'))
+        self.assertGreater(len(yaml.safe_load(copy)["data"]), 1)
 
 
 class Unwired(unittest.TestCase):
