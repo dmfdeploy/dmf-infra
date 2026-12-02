@@ -25,6 +25,23 @@
       approval_service_audit_owner_port and approval_service_internal_port must be
       integers. The role has no default for either: the listeners come from D5 and D6.
 
+# The name goes into a route rule between backticks, so the check admits only an exact host
+# name: lowercase letters, digits, hyphens and dots. A wildcard, a port, a backtick, an
+# uppercase letter or a trailing newline fails it.
+- name: Refuse a missing or inexact page name
+  ansible.builtin.assert:
+    that: approval_service_page_name | string is match('^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)*\Z')
+    fail_msg: >-
+      approval_service_page_name must be an exact host name: lowercase letters, digits,
+      hyphens and dots, with no wildcard, port or backtick. The role has no default name.
+
+- name: Refuse a missing page port
+  ansible.builtin.assert:
+    that: approval_service_page_port | string is match('^[0-9]+$')
+    fail_msg: >-
+      approval_service_page_port must be an integer. The role has no default for it: the
+      page listener comes from G12.
+
 - name: Refuse a record volume without a node
   ansible.builtin.assert:
     that: approval_service_record_node | length > 0
@@ -86,10 +103,18 @@
     - deployment-audit-owner.yml.j2
     - deployment-service.yml.j2
 
-# Both Services have no endpoints while no pod runs. The page's Service, its policy and the
-# ingress wait for G12, which fixes the page's port and mechanism.
+# Both Services have no endpoints while no pod runs.
 - name: Create the Services and the network policy
   kubernetes.core.k8s:
     kubeconfig: /etc/rancher/k3s/k3s.yaml
     state: present
     definition: "{{ lookup('template', 'network.yml.j2') | from_yaml_all | list }}"
+
+# The page's Service, its route and the two policies of the service's pods. The route asks the
+# ingress controller to pass the stream through for the page's name. No object here bounds
+# connections, and nothing mounts the page certificate's Secret (D12).
+- name: Create the page's Service, route and policies
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition: "{{ lookup('template', 'exposure.yml.j2') | from_yaml_all | list }}"

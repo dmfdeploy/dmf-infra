@@ -1,5 +1,7 @@
 """The approval service's objects at zero replicas, and the two checks of D10. All of it runs on rendered
 objects, with the Python of Ansible. The name starts with `test_openbao_` so the CI shards collect it."""
+import collections
+import json
 import re
 import unittest
 from pathlib import Path
@@ -18,7 +20,8 @@ APPROVAL_NS, OWNER_NS, REQUESTS_NS = "dmf-approval", "openbao", "dmf-setup-reque
 NODE = "node-a"
 # The values the role leaves empty on purpose. Tests fill them with literals.
 REQUIRED = {"approval_service_image": "registry.example/slim@sha256:" + "0" * 64,
-            "approval_service_audit_owner_port": 9100, "approval_service_internal_port": 9200}
+            "approval_service_audit_owner_port": 9100, "approval_service_internal_port": 9200,
+            "approval_service_page_name": "approval.example.test", "approval_service_page_port": 9300}
 
 init_plugin_loader()
 LOADER = DataLoader()
@@ -152,11 +155,26 @@ class Accounts(unittest.TestCase):
 
 
 class Objects(unittest.TestCase):
-    def test_the_two_services_select_pods_that_do_not_run_and_nothing_for_the_page_renders(self):
+    def test_three_services_select_pods_that_do_not_run_and_each_has_one_named_port(self):
+        # Case 60: the page's Service is one of three, a ClusterIP with the one port `page`.
         services = [d for d in all_docs() if d["kind"] == "Service"]
-        self.assertEqual({(d["metadata"]["namespace"], d["spec"]["selector"]["app.kubernetes.io/name"], d["spec"]["ports"][0]["port"]) for d in services},
-                         {(OWNER_NS, "approval-audit-owner", 9100), (APPROVAL_NS, "approval-service", 9200)})
-        self.assertEqual([d["metadata"]["name"] for d in all_docs() if d["kind"] in {"NetworkPolicy", "Ingress"}], ["approval-audit-owner-allow-from-service"])
+        self.assertEqual(sorted((d["metadata"]["namespace"], d["metadata"]["name"], d["spec"].get("type", "ClusterIP"), d["spec"]["selector"][NAME],
+                                 tuple((p["name"], p["port"], p["targetPort"]) for p in d["spec"]["ports"])) for d in services),
+                         [(APPROVAL_NS, "approval-service-internal", "ClusterIP", "approval-service", (("internal", 9200, 9200),)),
+                          (APPROVAL_NS, "approval-service-page", "ClusterIP", "approval-service", (("page", 9300, 9300),)),
+                          (OWNER_NS, "approval-audit-owner", "ClusterIP", "approval-audit-owner", (("owner", 9100, 9100),))])
+        for d in services:
+            self.assertEqual(set(d["spec"]) - {"type", "selector", "ports"}, set(), d["metadata"]["name"])
+
+    def test_three_policies_one_route_and_no_other_kind_of_exposure_render(self):
+        # Cases 60 and 62: exact sets. No Ingress, no other route kind, no policy for the installer (decision 131).
+        docs_ = all_docs()
+        self.assertEqual(sorted(d["metadata"]["name"] for d in docs_ if d["kind"] == "NetworkPolicy"),
+                         ["approval-audit-owner-allow-from-service", "approval-service-allow-from-console", "approval-service-page-allow-from-ingress"])
+        self.assertEqual([(d["metadata"]["namespace"], d["metadata"]["name"]) for d in docs_ if d["kind"] == "IngressRouteTCP"], [(APPROVAL_NS, "approval-service-page")])
+        self.assertEqual(sorted(collections.Counter(d["kind"] for d in docs_).items()),
+                         [("ClusterRole", 1), ("ClusterRoleBinding", 1), ("Deployment", 2), ("IngressRouteTCP", 1), ("NetworkPolicy", 3),
+                          ("PersistentVolumeClaim", 2), ("Service", 3), ("ServiceAccount", 3)])
 
     def test_the_owner_policy_admits_only_tcp_on_the_owners_port(self):
         policy = one("network.yml.j2", "NetworkPolicy", OWN_POLICY)
@@ -199,7 +217,9 @@ class Unwired(unittest.TestCase):
 
 # Selectors. The workloads are the rendered Deployments of this role and the openbao role, plus named stand-ins.
 # Nothing reads a cluster: the reading against live workloads waits for an environment.
-NAME = "app.kubernetes.io/name"
+NAME, INSTANCE = "app.kubernetes.io/name", "app.kubernetes.io/instance"
+CONSOLE_NS, INGRESS_NS = "dmf-cms", "kube-system"
+SERVICE_POD = (APPROVAL_NS, "approval-service")
 OWN_POLICY = "approval-audit-owner-allow-from-service"
 
 
@@ -211,11 +231,15 @@ def pods():
                     (OWNER_NS, {NAME: openbao["network_policies_openbao_allow_executor_pod_label"]}),  # the executor, not yet deployed
                     ("external-secrets", {NAME: "external-secrets"}),
                     (APPROVAL_NS, {NAME: "bystander"}),  # someone else's workload in the approval namespace
-                    ("elsewhere", {NAME: "approval-service"})]  # the service's label in another namespace
+                    ("elsewhere", {NAME: "approval-service"}),  # the service's label in another namespace
+                    (CONSOLE_NS, {NAME: "dmf-cms"}),  # the console
+                    (CONSOLE_NS, {NAME: "bystander"}),  # someone else's workload in the console's namespace
+                    (INGRESS_NS, {NAME: "traefik", INSTANCE: "traefik-kube-system"}),  # the bundled controller
+                    ("traefik-private", {NAME: "traefik", INSTANCE: "traefik-private-traefik-private"})]  # the second controller, which the page policy must not admit
 
 
 def policies():
-    out = [d for d in docs("network.yml.j2") if d["kind"] == "NetworkPolicy"]
+    out = [d for t in ("network.yml.j2", "exposure.yml.j2") for d in docs(t) if d["kind"] == "NetworkPolicy"]
     templar = Templar(loader=LOADER, variables=resolve(defaults(NETPOL)))
     definitions = [t["kubernetes.core.k8s"]["definition"] for t in yaml.safe_load((NETPOL / "tasks/main.yml").read_text())]
     return out + [fill(templar, d) for d in definitions if d["kind"] == "NetworkPolicy"]
@@ -246,6 +270,8 @@ EXPECTED = {  # policy: (pods it selects, pods each peer selects)
     "openbao-allow-from-token-revoker": ([OPENBAO_POD], [[REVOKER]]),
     "approval-executor-allow-cluster-internal": ([EXECUTOR], "every pod"),  # its peer is every namespace, by design
     OWN_POLICY: ([(OWNER_NS, "approval-audit-owner")], [[(APPROVAL_NS, "approval-service")]]),
+    "approval-service-allow-from-console": ([SERVICE_POD], [[(CONSOLE_NS, "dmf-cms")]]),  # not the bystander of the console's namespace
+    "approval-service-page-allow-from-ingress": ([SERVICE_POD], [[(INGRESS_NS, "traefik")]]),  # not the second controller
 }
 
 
@@ -276,6 +302,92 @@ class Selectors(unittest.TestCase):
     def test_a_workload_added_later_is_caught(self):
         for ns, name in ((OWNER_NS, "approval-audit-owner"), (APPROVAL_NS, "approval-service"), (OWNER_NS, "openbao"), (OWNER_NS, "token-revoker")):
             self.assertTrue(selector_problems(pods() + [(ns, {NAME: name, "extra": "yes"})]), name)
+
+
+PAGE_NAME, PAGE_PORT, INTERNAL_PORT = "approval.example.test", 9300, 9200
+
+
+def keys(node):
+    """Every mapping key in a rendered object, at any depth."""
+    if isinstance(node, dict):
+        return set(node) | {k for v in node.values() for k in keys(v)}
+    return {k for v in node for k in keys(v)} if isinstance(node, list) else set()
+
+
+def admitted(**extra):
+    """What the policies of the approval namespace that select the service's pods admit together:
+    (peer namespace, peer pod, protocol, port). A peer without both selectors, or with an address block, fails."""
+    found = set()
+    for policy in (p for p in policies() if p["metadata"]["namespace"] == APPROVAL_NS and matches(p["spec"]["podSelector"], {NAME: "approval-service"})):
+        for rule in policy["spec"]["ingress"]:
+            for peer in rule["from"]:
+                assert set(peer) == {"namespaceSelector", "podSelector"}, peer
+                ns = peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
+                found |= {(ns, peer["podSelector"]["matchLabels"][NAME], p["protocol"], p["port"]) for p in rule["ports"]}
+    return found
+
+
+class Exposure(unittest.TestCase):
+    def test_one_route_on_the_entry_point_asks_for_the_page_name_and_the_pages_port_only(self):
+        # Case 60. The whole spec is compared, so any key beyond these fails.
+        (route,) = [d for d in all_docs() if d["kind"] == "IngressRouteTCP"]
+        self.assertEqual((route["apiVersion"], route["metadata"]["namespace"]), ("traefik.io/v1alpha1", APPROVAL_NS))
+        self.assertEqual(route["spec"], {"entryPoints": ["websecure"],
+                                         "routes": [{"match": f"HostSNI(`{PAGE_NAME}`)", "services": [{"name": "approval-service-page", "port": "page"}]}],
+                                         "tls": {"passthrough": True}})
+        (page,) = [d for d in all_docs() if d["kind"] == "Service" and d["metadata"]["name"] == "approval-service-page"]
+        self.assertEqual([p["name"] for p in page["spec"]["ports"]], ["page"])
+
+    def test_a_name_that_is_not_an_exact_host_name_or_a_port_that_is_not_an_integer_stops_the_role(self):
+        # Case 60. The role stops before it renders: the asserts run before the first object.
+        names = [t["name"] for t in role_tasks()]
+        name_check, port_check = "Refuse a missing or inexact page name", "Refuse a missing page port"
+        self.assertLess(max(names.index(name_check), names.index(port_check)), names.index("Create the approval namespace"))
+        self.assertTrue(condition(name_check))
+        for bad in ("", "*.example.test", "approval.example.test:443", "approval`.example.test", "Approval.example.test", "approval.example.test\n",
+                    ".example.test", "approval..example.test", "approval-.example.test", "approval example.test"):
+            self.assertFalse(condition(name_check, approval_service_page_name=bad), repr(bad))
+        self.assertTrue(condition(port_check))
+        for bad in ("", "https", "93.0", "-1"):
+            self.assertFalse(condition(port_check, approval_service_page_port=bad), repr(bad))
+
+    def test_the_role_defaults_render_no_exposure_and_stop_the_role(self):
+        # Case 60: with the role's own defaults the page has no name and no port.
+        raw = defaults(ROLE)
+        self.assertEqual(raw["approval_service_page_port"], "")
+        self.assertEqual(fill(Templar(loader=LOADER, variables={}), raw["approval_service_page_name"]), "")
+        self.assertEqual(fill(Templar(loader=LOADER, variables={"dmf_approval_page_name": "set.example.test"}), raw["approval_service_page_name"]), "set.example.test")
+        self.assertFalse(condition("Refuse a missing or inexact page name", approval_service_page_name=""))
+        self.assertFalse(condition("Refuse a missing page port", approval_service_page_port=""))
+
+    def test_no_rendered_object_reaches_the_internal_listener_or_the_owner_from_outside_the_cluster(self):
+        # Cases 60 and 62. No node port, load balancer, host port or host network, and the one route names the page's port only.
+        docs_ = all_docs()
+        self.assertEqual([d["metadata"]["name"] for d in docs_ if d["kind"] == "Service" and d["spec"].get("type", "ClusterIP") != "ClusterIP"], [])
+        self.assertEqual(keys(docs_) & {"nodePort", "hostPort", "hostNetwork", "externalIPs", "loadBalancerIP", "externalName"}, set())
+        routed = [(s["name"], s["port"]) for d in docs_ if d["kind"] == "IngressRouteTCP" for r in d["spec"]["routes"] for s in r["services"]]
+        self.assertEqual(routed, [("approval-service-page", "page")])
+
+    def test_the_two_policies_admit_the_controller_on_the_pages_port_and_the_console_on_the_internal_port(self):
+        # Case 62. The union of both policies, and nothing for the installer (decision 131).
+        self.assertEqual(admitted(), {(INGRESS_NS, "traefik", "TCP", PAGE_PORT), (CONSOLE_NS, "dmf-cms", "TCP", INTERNAL_PORT)})
+        moved = {"cms_namespace": "other-console", "cluster_ingress_service_namespace": "other-ingress"}
+        self.assertEqual({p["spec"]["ingress"][0]["from"][0]["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
+                          for p in docs("exposure.yml.j2", **moved) if p["kind"] == "NetworkPolicy"}, {"other-console", "other-ingress"})
+        for policy in (p for p in policies() if p["metadata"]["namespace"] == APPROVAL_NS):
+            self.assertEqual(policy["spec"]["policyTypes"], ["Ingress"])
+        self.assertEqual([p["metadata"]["name"] for p in policies() if "installer" in json.dumps(p)], [])
+
+    def test_no_object_carries_a_proxy_header_a_certificate_or_a_bound(self):
+        # Decisions 129 and 130, and the parked bound of case 64: nothing forwards an address, names a certificate or limits connections.
+        docs_ = all_docs()
+        self.assertEqual(keys(docs_) & {"proxyProtocol", "forwardedHeaders", "middlewares", "secretName", "certResolver", "options", "domains",
+                                        "store", "serversTransport", "ingressClassName", "trustedIPs", "insecure"}, set())
+        self.assertEqual({d["kind"] for d in docs_} & {"Middleware", "MiddlewareTCP", "TLSStore", "TLSOption", "ServersTransport", "ServersTransportTCP",
+                                                         "Certificate", "Secret", "Ingress", "IngressRoute", "HelmChartConfig"}, set())
+        text = json.dumps(docs_).lower()
+        for word in ("inflightconn", "x-forwarded", "proxy", "ratelimit"):
+            self.assertNotIn(word, text)
 
 
 # Rights: a model of the cluster's RBAC. It reads Role, RoleBinding, ClusterRole and ClusterRoleBinding objects,

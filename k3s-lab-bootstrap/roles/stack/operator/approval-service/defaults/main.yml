@@ -31,6 +31,32 @@ approval_service_token_review_cluster_role: approval-token-review
 approval_service_audit_owner_port: ""
 approval_service_internal_port: ""
 
+# The page. Its name and port have no default, and the role stops while either is empty. The
+# name is the exact host name that devices open, and the route asks for the stream of that
+# name only. The port is the one the service's page listener binds (G12).
+approval_service_page_name: "{{ dmf_approval_page_name | default('') }}"
+approval_service_page_port: ""
+
+# The objects that expose the page. The page's Service has one port, `page`. The route and
+# the policies name the approval namespace, and the policies select the service's pods.
+approval_service_page_service_name: approval-service-page
+approval_service_page_route_name: approval-service-page
+approval_service_console_policy_name: approval-service-allow-from-console
+approval_service_page_policy_name: approval-service-page-allow-from-ingress
+
+# The console reaches the internal listener. The dmf-cms chart labels its pods
+# app.kubernetes.io/name: dmf-cms.
+approval_service_console_namespace: "{{ cms_namespace | default('dmf-cms') }}"
+approval_service_console_pod_name: dmf-cms
+
+# The ingress controller whose pods reach the page. The page policy matches the name label
+# and the namespace, and no instance label: the second controller (traefik-private) runs in
+# its own namespace, so the namespace is what tells the two apart, and an instance label
+# would tie the policy to the chart's release name. The route asks for the websecure entry point.
+approval_service_ingress_namespace: "{{ cluster_ingress_service_namespace | default('kube-system') }}"
+approval_service_ingress_pod_name: traefik
+approval_service_ingress_entry_point: websecure
+
 # The service takes the image's own command until D6 gives it one. A non-empty list replaces it.
 approval_service_command: []
 
