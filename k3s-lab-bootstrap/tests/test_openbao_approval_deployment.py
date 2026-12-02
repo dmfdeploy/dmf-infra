@@ -348,8 +348,29 @@ class Exposure(unittest.TestCase):
                     ".example.test", "approval..example.test", "approval-.example.test", "approval example.test"):
             self.assertFalse(condition(name_check, approval_service_page_name=bad), repr(bad))
         self.assertTrue(condition(port_check))
-        for bad in ("", "https", "93.0", "-1"):
+        for bad in ("", "https", "93.0", "-1", "0", "65536", 0, 65536):
             self.assertFalse(condition(port_check, approval_service_page_port=bad), repr(bad))
+        for good in (1, 65535, "1", "65535"):
+            self.assertTrue(condition(port_check, approval_service_page_port=good), repr(good))
+
+    def test_a_page_port_equal_to_another_listeners_port_or_an_over_long_name_stops_the_role(self):
+        # Case 60. Equal to the internal port, the page policy would admit the controller on the
+        # internal listener; equal to the owner's port, on the owner's.
+        port_check = "Refuse a missing page port"
+        self.assertFalse(condition(port_check, approval_service_page_port=REQUIRED["approval_service_internal_port"]))
+        self.assertFalse(condition(port_check, approval_service_page_port=REQUIRED["approval_service_audit_owner_port"]))
+        self.assertFalse(condition(port_check, approval_service_page_port=str(REQUIRED["approval_service_internal_port"])))
+        # A label is at most 63 characters and the whole name at most 253.
+        name_check = "Refuse a missing or inexact page name"
+        label63, label64 = "a" * 63, "a" * 64
+        self.assertTrue(condition(name_check, approval_service_page_name=label63))
+        self.assertFalse(condition(name_check, approval_service_page_name=label64))
+        self.assertFalse(condition(name_check, approval_service_page_name=f"{label64}.example.test"))
+        name253 = ".".join([label63] * 3 + ["a" * 61])
+        self.assertEqual(len(name253), 253)
+        self.assertTrue(condition(name_check, approval_service_page_name=name253))
+        self.assertFalse(condition(name_check, approval_service_page_name=name253 + "a"))
+        self.assertFalse(condition(name_check, approval_service_page_name=name253[:-1] + ".b"))
 
     def test_the_role_defaults_render_no_exposure_and_stop_the_role(self):
         # Case 60: with the role's own defaults the page has no name and no port.

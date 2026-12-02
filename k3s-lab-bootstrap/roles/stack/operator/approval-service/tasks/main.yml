@@ -27,20 +27,34 @@
 
 # The name goes into a route rule between backticks, so the check admits only an exact host
 # name: lowercase letters, digits, hyphens and dots. A wildcard, a port, a backtick, an
-# uppercase letter or a trailing newline fails it.
+# uppercase letter or a trailing newline fails it. A label is at most 63 characters and the
+# whole name at most 253.
 - name: Refuse a missing or inexact page name
   ansible.builtin.assert:
-    that: approval_service_page_name | string is match('^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)*\Z')
+    that:
+      - approval_service_page_name | string is match('^[a-z0-9]([a-z0-9-]*[a-z0-9])?([.][a-z0-9]([a-z0-9-]*[a-z0-9])?)*\Z')
+      - approval_service_page_name | string | length <= 253
+      - approval_service_page_name | string is match('^([^.]{1,63}[.])*[^.]{1,63}\Z')
     fail_msg: >-
       approval_service_page_name must be an exact host name: lowercase letters, digits,
-      hyphens and dots, with no wildcard, port or backtick. The role has no default name.
+      hyphens and dots, with no wildcard, port or backtick, each label at most 63
+      characters and the whole name at most 253. The role has no default name.
 
+# The page port is an integer from 1 to 65535 and differs from the other two listeners' ports.
+# Equal to the internal port, the page policy would admit the controller on the internal
+# listener's port.
 - name: Refuse a missing page port
   ansible.builtin.assert:
-    that: approval_service_page_port | string is match('^[0-9]+$')
+    that:
+      - approval_service_page_port | string is match('^[0-9]+$')
+      - approval_service_page_port | int >= 1
+      - approval_service_page_port | int <= 65535
+      - approval_service_page_port | int != approval_service_internal_port | int
+      - approval_service_page_port | int != approval_service_audit_owner_port | int
     fail_msg: >-
-      approval_service_page_port must be an integer. The role has no default for it: the
-      page listener comes from G12.
+      approval_service_page_port must be an integer from 1 to 65535 that differs from
+      approval_service_internal_port and approval_service_audit_owner_port. The role has no
+      default for it: the plan gives the page's listener no port number.
 
 - name: Refuse a record volume without a node
   ansible.builtin.assert:
