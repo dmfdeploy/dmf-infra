@@ -1,0 +1,84 @@
+{# The page's Service, its route and the two policies of the service's pods (D10, second part).
+   The Service is a ClusterIP with one port. The route asks the ingress controller to pass the
+   stream through for the page's name, so the service keeps its own TLS: the route names no
+   certificate, resolver, option or domain. It asks for no middleware and no PROXY protocol,
+   so nothing here bounds connections or carries a client address. Both policies select the
+   service's pods. A pod admitted by either one is admitted, so each lists one peer and one port. #}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ approval_service_page_service_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ approval_service_name | to_json }}
+  ports:
+    - name: page
+      port: {{ approval_service_page_port | int }}
+      targetPort: {{ approval_service_page_port | int }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata:
+  name: {{ approval_service_page_route_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  entryPoints:
+    - {{ approval_service_ingress_entry_point | to_json }}
+  routes:
+    - match: {{ ('HostSNI(`' ~ approval_service_page_name ~ '`)') | to_json }}
+      services:
+        - name: {{ approval_service_page_service_name | to_json }}
+          port: page
+  tls:
+    passthrough: true
+---
+{# The console reaches the internal listener, and nothing else does through this policy. #}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ approval_service_console_policy_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ approval_service_name | to_json }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ approval_service_console_namespace | to_json }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ approval_service_console_pod_name | to_json }}
+      ports:
+        - protocol: TCP
+          port: {{ approval_service_internal_port | int }}
+---
+{# The ingress controller's pods reach the page's port. The namespace selector keeps out the
+   second controller, which runs in its own namespace. #}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ approval_service_page_policy_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ approval_service_name | to_json }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ approval_service_ingress_namespace | to_json }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ approval_service_ingress_pod_name | to_json }}
+      ports:
+        - protocol: TCP
+          port: {{ approval_service_page_port | int }}
