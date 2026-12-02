@@ -107,7 +107,7 @@ The playbook `playbooks/321-tailscale.yml` runs the role on every node in the
 The role's closing message names the app addresses as
 `https://<app>.<cluster-domain>`, with no port
 (`roles/base/tailscale/tasks/main.yml:271-273`). For example, with the cluster
-domain `dmf.example.com`, the pattern gives `https://<app>.dmf.example.com`. A
+domain `dmf.example.com`, the pattern gives `https://<app>.dmf.example.com`.
 This page writes a node's VPN address as `<vpn-address>` and its other address
 as `<node-address>`.
 
