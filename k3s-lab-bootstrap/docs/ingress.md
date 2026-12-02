@@ -4,6 +4,11 @@ This page describes what the roles and playbooks in this repository install for
 ingress. It covers the files only. It makes no statement about a running
 cluster. Paths are relative to `k3s-lab-bootstrap/` unless noted.
 
+The page gives each setting as its variable and the default that the role's
+`defaults/main.yml` holds at the commit that adds this page. A deployment can
+set another value. Each task applies under the conditions that its role
+states.
+
 The repository installs two Traefik controllers:
 
 - The **main controller** is the Traefik that k3s bundles.
@@ -11,15 +16,17 @@ The repository installs two Traefik controllers:
 
 ## The main controller
 
-The role `base/ingress` configures the Traefik that k3s bundles. The default
-Service is `traefik` in the `kube-system` namespace
+The role `base/ingress` configures the Traefik that k3s bundles. Its Service
+is `cluster_ingress_service_name` (default `traefik`) in the namespace
+`cluster_ingress_service_namespace` (default `kube-system`)
 (`roles/base/ingress/defaults/main.yml:7-8`). The playbook
 `playbooks/310-ingress-public.yml` runs the role on the first control node
 (`playbooks/310-ingress-public.yml:1-6`).
 
 The role patches that Service (`roles/base/ingress/tasks/main.yml:36-50`). The
-default type is `NodePort` when `cluster_ingress_mode` is `nodeport-only`, and
-`LoadBalancer` otherwise (`roles/base/ingress/defaults/main.yml:11`).
+type is `cluster_ingress_service_type`. Its default is `NodePort` when
+`cluster_ingress_mode` is `nodeport-only`, and `LoadBalancer` otherwise
+(`roles/base/ingress/defaults/main.yml:11`).
 
 The role accepts five values of `cluster_ingress_mode`
 (`roles/base/ingress/tasks/main.yml:2-6`). The default is `metallb-l2`
@@ -30,7 +37,7 @@ The role accepts five values of `cluster_ingress_mode`
 | `cloud-native` | Includes the task file named by `cluster_ingress_provider_tasks`, only when that value is not empty. The default is empty. |
 | `metallb-l2` | Includes the `metallb` role. The README says L2 mode. |
 | `metallb-bgp` | Includes the `metallb` role. The README says BGP mode. |
-| `nodeport-only` | Includes no provider task. The default Service type is `NodePort`. |
+| `nodeport-only` | Includes no provider task. The default of `cluster_ingress_service_type` is `NodePort`. |
 | `single-node-servicelb` | Includes no provider task. The defaults file says it keeps k3s ServiceLB and calls it the sandbox lane default. |
 
 The tasks that include the `metallb` role and the provider task file are at
@@ -40,18 +47,27 @@ The tasks that include the `metallb` role and the provider task file are at
 role's README (`roles/base/ingress/README.md:8-11`). The fifth is in the
 defaults file (`roles/base/ingress/defaults/main.yml:9-10`).
 
-The role also writes a `HelmChartConfig` named `traefik`. Its values redirect
+The role also writes a `HelmChartConfig` named `traefik` in the namespace
+`cluster_ingress_service_namespace`. Its values redirect
 the `web` entrypoint to `websecure`
 (`roles/base/ingress/tasks/main.yml:66-68`, `:77-87`).
 
 ## The private controller
 
-The role `base/ingress-private` installs a second Traefik as a Helm release. The
-default namespace and release name are `traefik-private`
-(`roles/base/ingress-private/defaults/main.yml:2-3`). The default ingress class
-is `traefik-private` (`roles/base/ingress-private/defaults/main.yml:4`).
+The role `base/ingress-private` installs a second Traefik as a Helm release.
+The namespace is `ingress_private_namespace` and the release name is
+`ingress_private_release_name`, both with the default `traefik-private`
+(`roles/base/ingress-private/defaults/main.yml:2-3`). The ingress class is
+`ingress_private_ingressclass`, with the default `traefik-private`
+(`roles/base/ingress-private/defaults/main.yml:4`). The Helm task applies its
+values when the release doesn't exist yet or when
+`ingress_private_force_helm_upgrade` is true (default `false`). Otherwise the
+role skips the Helm upgrade
+(`roles/base/ingress-private/tasks/main.yml:18-25`, `:82-91`;
+`roles/base/ingress-private/defaults/main.yml:24`).
 
-The role sets the Service type to `NodePort`. The default node port is `30443`
+The Helm values set the Service type to `NodePort`. The node port is
+`ingress_private_nodeport`, with the default `30443`
 (`roles/base/ingress-private/defaults/main.yml:5`;
 `roles/base/ingress-private/tasks/main.yml:57-68`). A task asserts that the
 Service has the type `NodePort`
@@ -64,7 +80,8 @@ AWX, Forgejo HTTPS and the registry. The comment also says the node port is
 reachable from the node's Tailscale address
 (`playbooks/311-ingress-private.yml:2-7`).
 
-The role sets `ingressClass` for the Ingress provider. It sets no class for the
+The Helm values set `ingressClass` for the Ingress provider to
+`ingress_private_ingressclass`. It sets no class for the
 CRD provider (`roles/base/ingress-private/tasks/main.yml:47-56`).
 
 ## The class each app sets
@@ -93,8 +110,10 @@ The role `base/tailscale` joins a node to the VPN with `tailscale up`
 (`roles/base/tailscale/tasks/main.yml:176-184`). It also installs a systemd
 unit named `traefik-private-forwarder`
 (`roles/base/tailscale/tasks/main.yml:243-269`). The unit's `ExecStart` runs
-`socat`. It listens on port 443 at the node's VPN address and forwards to port
-`30443` at the loopback address (`roles/base/tailscale/tasks/main.yml:257`).
+`socat`. It listens on port 443 at the node's VPN address (`tailscale_ip`,
+which the role reads from the node) and forwards to the port
+`tailscale_private_nodeport` at the loopback address
+(`roles/base/tailscale/tasks/main.yml:193-201`, `:257`).
 
 The forwarder's port comes from `tailscale_private_nodeport`, which defaults to
 `30443`. The defaults file says the value "Must match
@@ -106,7 +125,8 @@ The playbook `playbooks/321-tailscale.yml` runs the role on every node in the
 
 The role's closing message names the app addresses as
 `https://<app>.<cluster-domain>`, with no port
-(`roles/base/tailscale/tasks/main.yml:271-273`). For example, with the cluster
+(`roles/base/tailscale/tasks/main.yml:271-273`). The message fills the cluster
+domain from `cert_manager_cluster_domain`. For example, with the cluster
 domain `dmf.example.com`, the pattern gives `https://<app>.dmf.example.com`.
 This page writes a node's VPN address as `<vpn-address>` and its other address
 as `<node-address>`.
@@ -129,11 +149,13 @@ one applies only when the value isn't set already:
 - `cluster_ingress_mode` takes `dmf_ingress_mode`, and `single-node-servicelb`
   when neither is set (`bootstrap-sandbox-profile.yml:25`).
 - `dmf_tailscale_enabled` is `false` (`bootstrap-sandbox-profile.yml:21`).
-- The class is `traefik` for five apps: Forgejo, NetBox, AWX, the console and
-  Grafana (`bootstrap-sandbox-profile.yml:32-40`).
+- The class is `traefik` for five apps: Forgejo (`forgejo_ingress_class_name`),
+  NetBox (`netbox_ingress_class`), AWX (`awx_ingress_class`), the console
+  (`cms_ingress_class`) and Grafana (`grafana_ingress_class`)
+  (`bootstrap-sandbox-profile.yml:32-40`).
 
-The prelude sets no class for LibreNMS. The LibreNMS default is
-`traefik-private` (`roles/modules/infra-monitoring/librenms/defaults/main.yml:5`).
+The prelude sets no class for LibreNMS. The default of `librenms_ingress_class`
+is `traefik-private` (`roles/modules/infra-monitoring/librenms/defaults/main.yml:5`).
 
 When `cluster_ingress_mode` is `single-node-servicelb`, the role adds the
 `ingress_upload_timeout_args` list to the `additionalArguments` of the
@@ -154,8 +176,9 @@ Two point to [dmfdeploy/dmfdeploy#864](https://github.com/dmfdeploy/dmfdeploy/is
 
 1. The repository holds no rule for restricting the private node port to the
    VPN. The host firewall template sets the input chain policy to `drop`. It
-   renders accept rules for the private cluster network, the public TCP ports
-   and the interface `tailscale0`. No line in the template names the node port
+   renders accept rules for the private cluster network
+   (`harden_private_cidr`), the public TCP ports (`harden_public_tcp_ports`,
+   default `[80, 443]`) and the interface `tailscale0`. No line in the template names the node port
    (`roles/base/harden/templates/nftables.conf.j2:9-58`;
    `roles/base/harden/defaults/main.yml:13-16`). The Helm values set no address
    for the node port (`roles/base/ingress-private/tasks/main.yml:46-68`).
