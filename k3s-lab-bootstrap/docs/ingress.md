@@ -60,9 +60,9 @@ The namespace is `ingress_private_namespace` and the release name is
 (`roles/base/ingress-private/defaults/main.yml:2-3`). The ingress class is
 `ingress_private_ingressclass`, with the default `traefik-private`
 (`roles/base/ingress-private/defaults/main.yml:4`). The Helm task applies its
-values when the release doesn't exist yet or when
-`ingress_private_force_helm_upgrade` is true (default `false`). Otherwise the
-role skips the Helm upgrade
+values when the role's `helm status` command for the release exits with a
+nonzero code, or when `ingress_private_force_helm_upgrade` is true (default
+`false`). Otherwise the role skips the Helm upgrade
 (`roles/base/ingress-private/tasks/main.yml:18-25`, `:82-91`;
 `roles/base/ingress-private/defaults/main.yml:24`).
 
