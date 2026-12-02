@@ -23,3 +23,5 @@ with the environment that owns the cloud account.
 
 After the provider step the role patches the bundled Traefik service to the
 right exposure type and annotations for the selected mode.
+
+For the main controller, the private controller and the class each app sets, see [Ingress](../../../docs/ingress.md).
