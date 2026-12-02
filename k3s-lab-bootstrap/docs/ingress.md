@@ -17,10 +17,9 @@ Service is `traefik` in the `kube-system` namespace
 `playbooks/310-ingress-public.yml` runs the role on the first control node
 (`playbooks/310-ingress-public.yml:1-6`).
 
-The role patches that Service. The default type is `LoadBalancer`. In the mode
-`nodeport-only`, the default type is `NodePort`
-(`roles/base/ingress/defaults/main.yml:11`;
-`roles/base/ingress/tasks/main.yml:36-50`).
+The role patches that Service (`roles/base/ingress/tasks/main.yml:36-50`). The
+default type is `NodePort` when `cluster_ingress_mode` is `nodeport-only`, and
+`LoadBalancer` otherwise (`roles/base/ingress/defaults/main.yml:11`).
 
 The role accepts five values of `cluster_ingress_mode`
 (`roles/base/ingress/tasks/main.yml:2-6`). The default is `metallb-l2`
@@ -28,19 +27,22 @@ The role accepts five values of `cluster_ingress_mode`
 
 | Mode | What the role does |
 | --- | --- |
-| `cloud-native` | Includes an environment-supplied task file for the provider. |
-| `metallb-l2` | Includes the `metallb` role in L2 mode. |
-| `metallb-bgp` | Includes the `metallb` role in BGP mode. |
-| `nodeport-only` | Installs no provider. The Service type is `NodePort`. |
-| `single-node-servicelb` | Keeps k3s ServiceLB. The defaults file calls it the sandbox default. |
+| `cloud-native` | Includes the task file named by `cluster_ingress_provider_tasks`, only when that value is not empty. The default is empty. |
+| `metallb-l2` | Includes the `metallb` role. The README says L2 mode. |
+| `metallb-bgp` | Includes the `metallb` role. The README says BGP mode. |
+| `nodeport-only` | Includes no provider task. The default Service type is `NodePort`. |
+| `single-node-servicelb` | Includes no provider task. The defaults file says it keeps k3s ServiceLB and calls it the sandbox lane default. |
 
-The first four modes are in the role's README
-(`roles/base/ingress/README.md:8-11`). The fifth is in the defaults file
-(`roles/base/ingress/defaults/main.yml:9-10`).
+The tasks that include the `metallb` role and the provider task file are at
+`roles/base/ingress/tasks/main.yml:8-22`. The default for
+`cluster_ingress_provider_tasks` is at
+`roles/base/ingress/defaults/main.yml:6`. The first four modes are in the
+role's README (`roles/base/ingress/README.md:8-11`). The fifth is in the
+defaults file (`roles/base/ingress/defaults/main.yml:9-10`).
 
 The role also writes a `HelmChartConfig` named `traefik`. Its values redirect
 the `web` entrypoint to `websecure`
-(`roles/base/ingress/tasks/main.yml:62-76`).
+(`roles/base/ingress/tasks/main.yml:66-68`, `:77-87`).
 
 ## The private controller
 
@@ -55,7 +57,8 @@ The role sets the Service type to `NodePort`. The default node port is `30443`
 Service has the type `NodePort`
 (`roles/base/ingress-private/tasks/main.yml:116-127`).
 
-The playbook `playbooks/311-ingress-private.yml` runs the role. Its comment says
+The playbook `playbooks/311-ingress-private.yml` runs the role
+(`playbooks/311-ingress-private.yml:9-15`). Its comment says
 the instance is for the admin and operator apps, and it lists Grafana, NetBox,
 AWX, Forgejo HTTPS and the registry. The comment also says the node port is
 reachable from the node's Tailscale address
@@ -86,7 +89,8 @@ say that every app is covered.
 
 ## How the private controller is reached
 
-The role `base/tailscale` joins a node to the VPN. It also installs a systemd
+The role `base/tailscale` joins a node to the VPN with `tailscale up`
+(`roles/base/tailscale/tasks/main.yml:176-184`). It also installs a systemd
 unit named `traefik-private-forwarder`
 (`roles/base/tailscale/tasks/main.yml:243-269`). The unit's `ExecStart` runs
 `socat`. It listens on port 443 at the node's VPN address and forwards to port
@@ -104,33 +108,41 @@ The role's closing message names the app addresses as
 `https://<app>.<cluster-domain>`, with no port
 (`roles/base/tailscale/tasks/main.yml:271-273`). For example, with the cluster
 domain `dmf.example.com`, the pattern gives `https://<app>.dmf.example.com`. A
-node's VPN address is `<vpn-address>` and its other address is `<node-address>`.
+This page writes a node's VPN address as `<vpn-address>` and its other address
+as `<node-address>`.
 
 ## What the sandbox profile changes
 
-The sandbox pre-seed wrapper imports `310-ingress-public.yml`. It doesn't
-import `311-ingress-private.yml` or `321-tailscale.yml`
-(`bootstrap-sandbox-provision-pre-seed.yml:33-34`). Its comment says the
+The sandbox pre-seed wrapper imports `310-ingress-public.yml`
+(`bootstrap-sandbox-provision-pre-seed.yml:33-34`). Its list of imports has
+neither `311-ingress-private.yml` nor `321-tailscale.yml`
+(`bootstrap-sandbox-provision-pre-seed.yml:13-54`). Its comment says the
 wrapper omits private ingress and Headscale/Tailscale
 (`bootstrap-sandbox-provision-pre-seed.yml:4-7`). The repository README says
 the same (`README.md:199-201`, in the repository root).
 
 The profile prelude `bootstrap-sandbox-profile.yml` sets these defaults:
 
-- `dmf_ingress_mode` is `single-node-servicelb`
-  (`bootstrap-sandbox-profile.yml:17`).
+- `dmf_ingress_mode` is `single-node-servicelb`, and `cluster_ingress_mode`
+  takes that value
+  (`bootstrap-sandbox-profile.yml:17`, `:25`).
 - `dmf_tailscale_enabled` is `false` (`bootstrap-sandbox-profile.yml:21`).
 - The class is `traefik` for five apps: Forgejo, NetBox, AWX, the console and
   Grafana (`bootstrap-sandbox-profile.yml:32-40`).
 
-The prelude sets no class for LibreNMS. The LibreNMS default stays
-`traefik-private`.
+The prelude sets no class for LibreNMS. The LibreNMS default is
+`traefik-private` (`roles/modules/infra-monitoring/librenms/defaults/main.yml:5`).
 
-When `cluster_ingress_mode` is `single-node-servicelb`, the role adds longer
-upload timeouts to the `HelmChartConfig` for the main controller. The comments
-give the reason: in that mode the main controller also carries the admin and
-registry uploads (`roles/base/ingress/defaults/main.yml:16-26`;
-`roles/base/ingress/tasks/main.yml:58-77`).
+When `cluster_ingress_mode` is `single-node-servicelb`, the role adds the
+`ingress_upload_timeout_args` list to the `additionalArguments` of the
+`HelmChartConfig` for the main controller. The list sets `readTimeout`,
+`writeTimeout` and `idleTimeout` on the `websecure` entrypoint
+(`roles/base/ingress/defaults/main.yml:23-26`;
+`roles/base/ingress/tasks/main.yml:70-72`). The comments give the reason. They
+say that in this mode the bundled Traefik also carries the admin and registry
+uploads, and that other modes route those uploads through `traefik-private`
+(`roles/base/ingress/defaults/main.yml:16-22`;
+`roles/base/ingress/tasks/main.yml:58-61`).
 
 ## Known gaps
 
@@ -153,17 +165,19 @@ Two point to [dmfdeploy/dmfdeploy#864](https://github.com/dmfdeploy/dmfdeploy/is
    (`roles/base/ingress/tasks/main.yml:62-87`). Tracked in
    dmfdeploy/dmfdeploy#1075.
 3. The repository holds no rule for the split between the two controllers in a
-   decision record. The only reasons that the repository shows are the comment
+   decision record. The reasons that this page cites are the comment
    in the playbook `311-ingress-private.yml` and the lines on the private lane
    in [the platform plan in the umbrella repo](https://github.com/dmfdeploy/dmfdeploy/blob/main/docs/architecture/dmfdeploy-platform-plan.md)
    (`docs/architecture/dmfdeploy-platform-plan.md:30-32` in that repository).
    Tracked in dmfdeploy/dmfdeploy#1075.
-4. The repository holds no rule that makes the LAN announcement's address match
-   the address where the main controller listens. The `lan-mdns` role takes the
+4. The repository holds no rule for matching the LAN announcement's address to
+   an address of the main controller. The `lan-mdns` role takes the
    node's internal address, `k3s_node_ip` or `ansible_host`
    (`roles/base/lan-mdns/defaults/main.yml:7-9`). Tracked in
    dmfdeploy/dmfdeploy#864.
 5. The repository holds no rule for a connection limit on the approval page's
-   route. The template's comment says the route asks for no middleware
-   (`roles/stack/operator/approval-service/templates/exposure.yml.j2:1-6`).
+   route. The template's comment says the route asks for no middleware, and the
+   route lists none
+   (`roles/stack/operator/approval-service/templates/exposure.yml.j2:1-6`,
+   `:21-35`).
    Tracked in dmfdeploy/dmfdeploy#864.
