@@ -140,8 +140,8 @@ Two point to [dmfdeploy/dmfdeploy#864](https://github.com/dmfdeploy/dmfdeploy/is
 
 1. The repository holds no rule for restricting the private node port to the
    VPN. The host firewall template sets the input chain policy to `drop`. It
-   accepts the private cluster network, the public TCP ports and the interface
-   `tailscale0`. No line in the template names the node port
+   renders accept rules for the private cluster network, the public TCP ports
+   and the interface `tailscale0`. No line in the template names the node port
    (`roles/base/harden/templates/nftables.conf.j2:9-58`;
    `roles/base/harden/defaults/main.yml:13-16`). The Helm values set no address
    for the node port (`roles/base/ingress-private/tasks/main.yml:46-68`).
