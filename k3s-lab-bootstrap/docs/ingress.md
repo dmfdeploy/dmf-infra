@@ -121,11 +121,13 @@ wrapper omits private ingress and Headscale/Tailscale
 (`bootstrap-sandbox-provision-pre-seed.yml:4-7`). The repository README says
 the same (`README.md:199-201`, in the repository root).
 
-The profile prelude `bootstrap-sandbox-profile.yml` sets these defaults:
+The profile prelude `bootstrap-sandbox-profile.yml` sets these defaults. Each
+one applies only when the value isn't set already:
 
-- `dmf_ingress_mode` is `single-node-servicelb`, and `cluster_ingress_mode`
-  takes that value
-  (`bootstrap-sandbox-profile.yml:17`, `:25`).
+- `dmf_ingress_mode` is `single-node-servicelb`
+  (`bootstrap-sandbox-profile.yml:17`).
+- `cluster_ingress_mode` takes `dmf_ingress_mode`, and `single-node-servicelb`
+  when neither is set (`bootstrap-sandbox-profile.yml:25`).
 - `dmf_tailscale_enabled` is `false` (`bootstrap-sandbox-profile.yml:21`).
 - The class is `traefik` for five apps: Forgejo, NetBox, AWX, the console and
   Grafana (`bootstrap-sandbox-profile.yml:32-40`).
@@ -165,15 +167,21 @@ Two point to [dmfdeploy/dmfdeploy#864](https://github.com/dmfdeploy/dmfdeploy/is
    (`roles/base/ingress/tasks/main.yml:62-87`). Tracked in
    dmfdeploy/dmfdeploy#1075.
 3. The repository holds no rule for the split between the two controllers in a
-   decision record. The reasons that this page cites are the comment
-   in the playbook `311-ingress-private.yml` and the lines on the private lane
-   in [the platform plan in the umbrella repo](https://github.com/dmfdeploy/dmfdeploy/blob/main/docs/architecture/dmfdeploy-platform-plan.md)
+   decision record. The repository shows no reason for the split beyond the
+   comment in the playbook `311-ingress-private.yml`
+   (`playbooks/311-ingress-private.yml:2-7`, repeated in
+   `roles/base/ingress-private/tasks/main.yml:2-6`) and the lines on the
+   private lane in [the platform plan in the umbrella repo](https://github.com/dmfdeploy/dmfdeploy/blob/main/docs/architecture/dmfdeploy-platform-plan.md)
    (`docs/architecture/dmfdeploy-platform-plan.md:30-32` in that repository).
-   Tracked in dmfdeploy/dmfdeploy#1075.
+   Other comments name the private lane for an app or a path, such as
+   `roles/stack/operator/forgejo/defaults/main.yml:29-31` and
+   `roles/base/ingress-private/defaults/main.yml:26-30`, and give no other
+   reason for the split. Tracked in dmfdeploy/dmfdeploy#1075.
 4. The repository holds no rule for matching the LAN announcement's address to
-   an address of the main controller. The `lan-mdns` role takes the
-   node's internal address, `k3s_node_ip` or `ansible_host`
-   (`roles/base/lan-mdns/defaults/main.yml:7-9`). Tracked in
+   the address where the main controller listens. The default of
+   `lan_mdns_node_address` is `k3s_node_ip`, or `ansible_host` when
+   `k3s_node_ip` isn't set. Its comment says the playbook sets it to the node's
+   internal address (`roles/base/lan-mdns/defaults/main.yml:7-9`). Tracked in
    dmfdeploy/dmfdeploy#864.
 5. The repository holds no rule for a connection limit on the approval page's
    route. The template's comment says the route asks for no middleware, and the
