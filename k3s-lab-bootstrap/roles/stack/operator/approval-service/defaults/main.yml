@@ -33,7 +33,7 @@ approval_service_internal_port: ""
 
 # The page. Its name and port have no default, and the role stops while either is empty. The
 # name is the exact host name that devices open, and the route asks for the stream of that
-# name only. The port is the one the service's page listener binds (G12).
+# name only. The port is the one the service's page listener binds. The plan gives it no number.
 approval_service_page_name: "{{ dmf_approval_page_name | default('') }}"
 approval_service_page_port: ""
 
