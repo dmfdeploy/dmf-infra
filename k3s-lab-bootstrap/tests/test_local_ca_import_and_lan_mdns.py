@@ -25,6 +25,8 @@ import tempfile
 import unittest
 
 import jinja2
+from ansible.parsing.dataloader import DataLoader
+from ansible.template import Templar, trust_as_template
 import yaml
 from ansible.plugins.filter.core import FilterModule
 from ansible.plugins.filter.core import b64decode as _b64decode
@@ -305,8 +307,12 @@ class ApprovalPageCertificateTest(unittest.TestCase):
         self.assertFalse(_when_holds(task, {**base, "cert_manager_approval_page_name": ""}))
 
 
+MDNS_DEFAULTS = ROOT / "roles" / "base" / "lan-mdns" / "defaults" / "main.yml"
+REFUSAL = "Refuse the ingress mode that publishes no port 443"
+
+
 def _avahi_hosts(workdir, node_ip, mode, play_vars=None, existing=None):
-    """Run 323's address tasks and the role's hosts task; return the file text.
+    """Run 323's address tasks, the role's refusal and its hosts task; return the file text.
 
     `existing` is the text of /etc/avahi/hosts before the run.
     """
@@ -318,6 +324,11 @@ def _avahi_hosts(workdir, node_ip, mode, play_vars=None, existing=None):
         out.write_text(existing)
     tasks = [t for t in map(nat._kept_task, play["tasks"]) if t is not None]
     include = next(t for t in play["tasks"] if nat._action(t) == "ansible.builtin.include_role")
+    refusal = next(t for t in role_tasks if t["name"] == REFUSAL)
+    role_defaults = yaml.safe_load(MDNS_DEFAULTS.read_text())
+    shared = {**include["vars"], "lan_mdns_page_name": PAGE_NAME, "lan_mdns_enabled": mode == "lan",
+              "lan_mdns_ingress_mode": role_defaults["lan_mdns_ingress_mode"]}
+    tasks.append({**refusal, "vars": shared})
     tasks.append({
         "name": hosts_task["name"],
         "ansible.builtin.blockinfile": {
@@ -398,6 +409,50 @@ class LanMdnsTest(unittest.TestCase):
 
     def test_public_mode_writes_nothing(self):
         self.assertIsNone(self._run(nat.INTERNAL_IP, "public"))
+
+    def _run_with_mode(self, mode, ingress):
+        original = nat._inventory
+
+        def inventory(node_ip_, external_ip=None):
+            inv = original(node_ip_, external_ip)
+            host = inv["all"]["hosts"]["node1"]
+            host["dmf_network_mode"] = mode
+            host["dmf_approval_page_name"] = PAGE_NAME
+            if ingress is not None:
+                host["cluster_ingress_mode"] = ingress
+            return inv
+
+        nat._inventory = inventory
+        self.addCleanup(setattr, nat, "_inventory", original)
+        return _avahi_hosts(self.workdir, nat.INTERNAL_IP, mode)
+
+    def test_nodeport_only_in_the_lan_lane_stops_the_role_with_its_message(self):
+        # Decision 138. The message names the mode and says what to set.
+        with self.assertRaises(AssertionError) as raised:
+            self._run_with_mode("lan", "nodeport-only")
+        self.assertIn("'nodeport-only', which publishes no port 443", str(raised.exception))
+        self.assertIn("Set cluster_ingress_mode (or dmf_ingress_mode) to a mode that publishes", str(raised.exception))
+
+    def test_nodeport_only_in_public_mode_writes_nothing_and_does_not_stop(self):
+        self.assertIsNone(self._run_with_mode("public", "nodeport-only"))
+
+    def test_every_other_mode_in_the_lan_lane_still_writes_the_hosts_line(self):
+        for ingress in ("single-node-servicelb", "metallb-l2", "metallb-bgp", "cloud-native", None):
+            with self.subTest(ingress=ingress):
+                self.workdir = pathlib.Path(tempfile.mkdtemp(prefix="lan-mdns-"))
+                self.addCleanup(shutil.rmtree, self.workdir, ignore_errors=True)
+                self.assertEqual(self._run_with_mode("lan", ingress), self._block(nat.INTERNAL_IP))
+
+    def test_the_role_reads_the_ingress_mode_as_the_other_plays_do(self):
+        # cluster_ingress_mode first, then dmf_ingress_mode, then the ingress role's default.
+        expr = yaml.safe_load(MDNS_DEFAULTS.read_text())["lan_mdns_ingress_mode"]
+
+        def mode(**variables):
+            return Templar(loader=DataLoader(), variables=variables).template(trust_as_template(expr))
+
+        self.assertEqual(mode(), "metallb-l2")
+        self.assertEqual(mode(dmf_ingress_mode="nodeport-only"), "nodeport-only")
+        self.assertEqual(mode(cluster_ingress_mode="metallb-bgp", dmf_ingress_mode="nodeport-only"), "metallb-bgp")
 
     def test_role_does_nothing_outside_lan_mode(self):
         defaults = yaml.safe_load(

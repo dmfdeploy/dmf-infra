@@ -56,6 +56,16 @@
       approval_service_internal_port and approval_service_audit_owner_port. The role has no
       default for it: the plan gives the page's listener no port number.
 
+# The limit is per client address and has no default (see the variable's comment in defaults).
+- name: Refuse a missing connection limit
+  ansible.builtin.assert:
+    that:
+      - approval_service_page_connection_limit | string is match('^[0-9]+\Z')
+      - approval_service_page_connection_limit | int >= 1
+    fail_msg: >-
+      approval_service_page_connection_limit must be an integer of at least 1. The role has
+      no default for it: the number is chosen at D12.
+
 - name: Refuse a record volume without a node
   ansible.builtin.assert:
     that: approval_service_record_node | length > 0
@@ -124,10 +134,10 @@
     state: present
     definition: "{{ lookup('template', 'network.yml.j2') | from_yaml_all | list }}"
 
-# The page's Service, its route and the two policies of the service's pods. The route asks the
-# ingress controller to pass the stream through for the page's name. No object here bounds
-# connections, and nothing mounts the page certificate's Secret (D12).
-- name: Create the page's Service, route and policies
+# The page's Service, its route, the route's connection limit and the two policies of the
+# service's pods. The route asks the ingress controller to pass the stream through for the
+# page's name. Nothing mounts the page certificate's Secret (D12).
+- name: Create the page's Service, route, limit and policies
   kubernetes.core.k8s:
     kubeconfig: /etc/rancher/k3s/k3s.yaml
     state: present

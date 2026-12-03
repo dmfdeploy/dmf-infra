@@ -1,9 +1,10 @@
-{# The page's Service, its route and the two policies of the service's pods (D10, second part).
+{# The page's Service, its route, the route's connection limit and the two policies of the service's pods (D10).
    The Service is a ClusterIP with one port. The route asks the ingress controller to pass the
    stream through for the page's name, so the service keeps its own TLS: the route names no
-   certificate, resolver, option or domain. It asks for no middleware and no PROXY protocol,
-   so nothing here bounds connections or carries a client address. Both policies select the
-   service's pods. A pod admitted by either one is admitted, so each lists one peer and one port. #}
+   certificate, resolver, option or domain. It names one middleware, a MiddlewareTCP that sets
+   the number of connections in flight per client address. It asks for no PROXY protocol.
+   Both policies select the service's pods. A pod admitted by either one is admitted, so each
+   lists one peer and one port. #}
 apiVersion: v1
 kind: Service
 metadata:
@@ -28,11 +29,23 @@ spec:
     - {{ approval_service_ingress_entry_point | to_json }}
   routes:
     - match: {{ ('HostSNI(`' ~ approval_service_page_name ~ '`)') | to_json }}
+      middlewares:
+        - name: {{ approval_service_page_limit_name | to_json }}
+          namespace: {{ approval_service_namespace | to_json }}
       services:
         - name: {{ approval_service_page_service_name | to_json }}
           port: page
   tls:
     passthrough: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: MiddlewareTCP
+metadata:
+  name: {{ approval_service_page_limit_name | to_json }}
+  namespace: {{ approval_service_namespace | to_json }}
+spec:
+  inFlightConn:
+    amount: {{ approval_service_page_connection_limit | int }}
 ---
 {# The console reaches the internal listener, and nothing else does through this policy. #}
 apiVersion: networking.k8s.io/v1

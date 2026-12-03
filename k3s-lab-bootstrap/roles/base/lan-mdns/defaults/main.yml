@@ -7,3 +7,7 @@ lan_mdns_page_name: "{{ dmf_approval_page_name | default('') }}"
 # The address the name points to. The playbook sets it to the node's internal
 # address, which is the one devices on the LAN can reach.
 lan_mdns_node_address: "{{ k3s_node_ip | default(ansible_host) }}"
+# The ingress mode, read as the ingress role reads it: cluster_ingress_mode, else
+# dmf_ingress_mode, else the ingress role's own default. The role stops in LAN mode
+# when the mode is `nodeport-only`, which publishes no port 443.
+lan_mdns_ingress_mode: "{{ cluster_ingress_mode | default(dmf_ingress_mode | default('metallb-l2')) }}"

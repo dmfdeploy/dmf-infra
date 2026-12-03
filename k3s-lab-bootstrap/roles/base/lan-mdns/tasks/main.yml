@@ -6,6 +6,16 @@
     fail_msg: dmf_network_mode is 'lan' but dmf_approval_page_name is not set.
   when: lan_mdns_enabled | bool
 
+- name: Refuse the ingress mode that publishes no port 443
+  ansible.builtin.assert:
+    that:
+      - lan_mdns_ingress_mode != 'nodeport-only'
+    fail_msg: >-
+      dmf_network_mode is 'lan' and the ingress mode is 'nodeport-only', which publishes no
+      port 443. Set cluster_ingress_mode (or dmf_ingress_mode) to a mode that publishes
+      port 443: single-node-servicelb, metallb-l2, metallb-bgp or cloud-native.
+  when: lan_mdns_enabled | bool
+
 - name: Install avahi-daemon
   ansible.builtin.apt:
     name: avahi-daemon
