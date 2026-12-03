@@ -200,16 +200,16 @@ Two point to [dmfdeploy/dmfdeploy#864](https://github.com/dmfdeploy/dmfdeploy/is
    `roles/stack/operator/forgejo/defaults/main.yml:29-31` and
    `roles/base/ingress-private/defaults/main.yml:26-30`, and give no other
    reason for the split. Tracked in dmfdeploy/dmfdeploy#1075.
-4. The repository holds no rule for matching the LAN announcement's address
-   to the address where the main controller listens. The default of
-   `lan_mdns_node_address` is `k3s_node_ip`, or `ansible_host` when
-   `k3s_node_ip` isn't set. Its comment says the playbook sets it to the node's
-   internal address (`roles/base/lan-mdns/defaults/main.yml:7-9`). The role
-   stops in the LAN lane when the ingress mode is `nodeport-only`. It reads the
-   mode as `cluster_ingress_mode`, else `dmf_ingress_mode`, else `metallb-l2`
-   (`roles/base/lan-mdns/defaults/main.yml:10-13`,
-   `roles/base/lan-mdns/tasks/main.yml:9-17`). In the other modes the
-   announcement keeps the node's address. Tracked in dmfdeploy/dmfdeploy#864.
+4. The LAN announcement's address is read once, when the step runs. The step
+   reads the first address that the ingress controller's Service lists, and it
+   waits up to 300 seconds for one. If none appears, it stops with a message.
+   The role stops in the LAN lane when the ingress mode is `nodeport-only`. It
+   reads the mode as `cluster_ingress_mode`, else `dmf_ingress_mode`, else
+   `metallb-l2` (`roles/base/lan-mdns/defaults/main.yml:18-21`,
+   `roles/base/lan-mdns/tasks/main.yml:9-17`). After a change of the load
+   balancer's address, run the playbook `323-lan-mdns.yml` again. It reads the
+   Service's address again and rewrites the announcement. Nothing renews it.
+   Tracked in dmfdeploy/dmfdeploy#864.
 5. The approval page's route names one `MiddlewareTCP` that sets
    `inFlightConn` from `approval_service_page_connection_limit`
    (`roles/stack/operator/approval-service/templates/exposure.yml.j2:22-48`).
