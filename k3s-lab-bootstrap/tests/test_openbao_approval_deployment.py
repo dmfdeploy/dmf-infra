@@ -21,7 +21,8 @@ NODE = "node-a"
 # The values the role leaves empty on purpose. Tests fill them with literals.
 REQUIRED = {"approval_service_image": "registry.example/slim@sha256:" + "0" * 64,
             "approval_service_audit_owner_port": 9100, "approval_service_internal_port": 9200,
-            "approval_service_page_name": "approval.example.test", "approval_service_page_port": 9300}
+            "approval_service_page_name": "approval.example.test", "approval_service_page_port": 9300,
+            "approval_service_page_connection_limit": 7}
 
 init_plugin_loader()
 LOADER = DataLoader()
@@ -173,7 +174,7 @@ class Objects(unittest.TestCase):
                          ["approval-audit-owner-allow-from-service", "approval-service-allow-from-console", "approval-service-page-allow-from-ingress"])
         self.assertEqual([(d["metadata"]["namespace"], d["metadata"]["name"]) for d in docs_ if d["kind"] == "IngressRouteTCP"], [(APPROVAL_NS, "approval-service-page")])
         self.assertEqual(sorted(collections.Counter(d["kind"] for d in docs_).items()),
-                         [("ClusterRole", 1), ("ClusterRoleBinding", 1), ("Deployment", 2), ("IngressRouteTCP", 1), ("NetworkPolicy", 3),
+                         [("ClusterRole", 1), ("ClusterRoleBinding", 1), ("Deployment", 2), ("IngressRouteTCP", 1), ("MiddlewareTCP", 1), ("NetworkPolicy", 3),
                           ("PersistentVolumeClaim", 2), ("Service", 3), ("ServiceAccount", 3)])
 
     def test_the_owner_policy_admits_only_tcp_on_the_owners_port(self):
@@ -333,10 +334,38 @@ class Exposure(unittest.TestCase):
         (route,) = [d for d in all_docs() if d["kind"] == "IngressRouteTCP"]
         self.assertEqual((route["apiVersion"], route["metadata"]["namespace"]), ("traefik.io/v1alpha1", APPROVAL_NS))
         self.assertEqual(route["spec"], {"entryPoints": ["websecure"],
-                                         "routes": [{"match": f"HostSNI(`{PAGE_NAME}`)", "services": [{"name": "approval-service-page", "port": "page"}]}],
+                                         "routes": [{"match": f"HostSNI(`{PAGE_NAME}`)",
+                                                     "middlewares": [{"name": "approval-service-page-limit", "namespace": APPROVAL_NS}],
+                                                     "services": [{"name": "approval-service-page", "port": "page"}]}],
                                          "tls": {"passthrough": True}})
         (page,) = [d for d in all_docs() if d["kind"] == "Service" and d["metadata"]["name"] == "approval-service-page"]
         self.assertEqual([p["name"] for p in page["spec"]["ports"]], ["page"])
+
+    def test_the_route_names_the_one_limit_per_client_address_and_the_service_holds_none(self):
+        # Case 64. The route's middleware reference equals the rendered middleware's name and namespace.
+        (route,) = [d for d in all_docs() if d["kind"] == "IngressRouteTCP"]
+        (limit,) = [d for d in all_docs() if d["kind"] == "MiddlewareTCP"]
+        self.assertEqual(limit["apiVersion"], "traefik.io/v1alpha1")
+        self.assertEqual(limit["spec"], {"inFlightConn": {"amount": REQUIRED["approval_service_page_connection_limit"]}})
+        (ref,) = route["spec"]["routes"][0]["middlewares"]
+        self.assertEqual((ref["name"], ref["namespace"]), (limit["metadata"]["name"], limit["metadata"]["namespace"]))
+        self.assertEqual(limit["metadata"]["namespace"], APPROVAL_NS)
+        (other,) = [d for d in all_docs(approval_service_page_connection_limit=3) if d["kind"] == "MiddlewareTCP"]
+        self.assertEqual(other["spec"]["inFlightConn"]["amount"], 3)
+        # The service's own configuration sets no connection limit.
+        self.assertNotIn("inflightconn", json.dumps(docs("deployment-service.yml.j2")).lower())
+
+    def test_a_limit_that_is_empty_or_not_an_integer_of_at_least_one_stops_the_role(self):
+        # Case 64. The variable has no default and the stop runs before the first object.
+        check = "Refuse a missing connection limit"
+        names = [t["name"] for t in role_tasks()]
+        self.assertLess(names.index(check), names.index("Create the approval namespace"))
+        self.assertEqual(defaults(ROLE)["approval_service_page_connection_limit"], "")
+        self.assertTrue(condition(check))
+        for bad in ("", "many", "0", "-1", "1.5", 0, "5\n"):
+            self.assertFalse(condition(check, approval_service_page_connection_limit=bad), repr(bad))
+        for good in (1, "1", 250):
+            self.assertTrue(condition(check, approval_service_page_connection_limit=good), repr(good))
 
     def test_a_name_that_is_not_an_exact_host_name_or_a_port_that_is_not_an_integer_stops_the_role(self):
         # Case 60. The role stops before it renders: the asserts run before the first object.
@@ -399,16 +428,22 @@ class Exposure(unittest.TestCase):
             self.assertEqual(policy["spec"]["policyTypes"], ["Ingress"])
         self.assertEqual([p["metadata"]["name"] for p in policies() if "installer" in json.dumps(p)], [])
 
-    def test_no_object_carries_a_proxy_header_a_certificate_or_a_bound(self):
-        # Decisions 129 and 130, and the parked bound of case 64: nothing forwards an address, names a certificate or limits connections.
+    def test_no_object_carries_a_proxy_header_a_certificate_or_any_bound_but_the_pages_limit(self):
+        # Decisions 129, 130 and 137: nothing forwards an address, names a certificate or limits connections,
+        # except the one MiddlewareTCP with inFlightConn that the page's route names.
         docs_ = all_docs()
-        self.assertEqual(keys(docs_) & {"proxyProtocol", "forwardedHeaders", "middlewares", "secretName", "certResolver", "options", "domains",
+        self.assertEqual(keys(docs_) & {"proxyProtocol", "forwardedHeaders", "secretName", "certResolver", "options", "domains",
                                         "store", "serversTransport", "ingressClassName", "trustedIPs", "insecure"}, set())
-        self.assertEqual({d["kind"] for d in docs_} & {"Middleware", "MiddlewareTCP", "TLSStore", "TLSOption", "ServersTransport", "ServersTransportTCP",
+        self.assertEqual({d["kind"] for d in docs_} & {"Middleware", "TLSStore", "TLSOption", "ServersTransport", "ServersTransportTCP",
                                                          "Certificate", "Secret", "Ingress", "IngressRoute", "HelmChartConfig"}, set())
-        text = json.dumps(docs_).lower()
-        for word in ("inflightconn", "x-forwarded", "proxy", "ratelimit"):
-            self.assertNotIn(word, text)
+        (limit,) = [d for d in docs_ if d["kind"] == "MiddlewareTCP"]
+        self.assertEqual(limit["spec"], {"inFlightConn": {"amount": 7}})
+        # The limit object is the only place that names a bound, and only the page's route names a middleware.
+        rest = [d for d in docs_ if d is not limit]
+        self.assertNotIn("inflightconn", json.dumps(rest).lower())
+        self.assertEqual([d["kind"] for d in rest if "middlewares" in keys(d)], ["IngressRouteTCP"])
+        for word in ("x-forwarded", "proxy", "ratelimit"):
+            self.assertNotIn(word, json.dumps(docs_).lower())
 
 
 # Rights: a model of the cluster's RBAC. It reads Role, RoleBinding, ClusterRole and ClusterRoleBinding objects,

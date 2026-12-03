@@ -99,7 +99,7 @@ Each app's role default names an ingress class. Six defaults name
 | Console | `cms_ingress_class` (`roles/stack/operator/cms/defaults/main.yml:14`) | `className` in the chart values (`roles/stack/operator/cms/templates/values.yml.j2:16`) |
 
 The approval page's route is an `IngressRouteTCP`. The template names no class
-for it (`roles/stack/operator/approval-service/templates/exposure.yml.j2:21-35`).
+for it (`roles/stack/operator/approval-service/templates/exposure.yml.j2:22-39`).
 
 This page covers only the apps in the table and the approval page. It doesn't
 say that every app is covered.
@@ -200,15 +200,20 @@ Two point to [dmfdeploy/dmfdeploy#864](https://github.com/dmfdeploy/dmfdeploy/is
    `roles/stack/operator/forgejo/defaults/main.yml:29-31` and
    `roles/base/ingress-private/defaults/main.yml:26-30`, and give no other
    reason for the split. Tracked in dmfdeploy/dmfdeploy#1075.
-4. The repository holds no rule for matching the LAN announcement's address to
-   the address where the main controller listens. The default of
+4. The repository holds no rule for matching the LAN announcement's address
+   to the address where the main controller listens. The default of
    `lan_mdns_node_address` is `k3s_node_ip`, or `ansible_host` when
    `k3s_node_ip` isn't set. Its comment says the playbook sets it to the node's
-   internal address (`roles/base/lan-mdns/defaults/main.yml:7-9`). Tracked in
-   dmfdeploy/dmfdeploy#864.
-5. The repository holds no rule for a connection limit on the approval page's
-   route. The template's comment says the route asks for no middleware, and the
-   route lists none
-   (`roles/stack/operator/approval-service/templates/exposure.yml.j2:1-6`,
-   `:21-35`).
-   Tracked in dmfdeploy/dmfdeploy#864.
+   internal address (`roles/base/lan-mdns/defaults/main.yml:7-9`). The role
+   stops in the LAN lane when the ingress mode is `nodeport-only`. It reads the
+   mode as `cluster_ingress_mode`, else `dmf_ingress_mode`, else `metallb-l2`
+   (`roles/base/lan-mdns/defaults/main.yml:10-13`,
+   `roles/base/lan-mdns/tasks/main.yml:9-17`). In the other modes the
+   announcement keeps the node's address. Tracked in dmfdeploy/dmfdeploy#864.
+5. The approval page's route names one `MiddlewareTCP` that sets
+   `inFlightConn` from `approval_service_page_connection_limit`
+   (`roles/stack/operator/approval-service/templates/exposure.yml.j2:22-48`).
+   The variable has no default, and the role stops while it is empty or not an
+   integer of at least 1 (`roles/stack/operator/approval-service/tasks/main.yml:59-67`).
+   The number is chosen at D12. The repository holds no rule for which client
+   address the limit counts. Tracked in dmfdeploy/dmfdeploy#864.

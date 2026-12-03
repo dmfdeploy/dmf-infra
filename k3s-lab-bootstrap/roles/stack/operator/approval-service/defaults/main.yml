@@ -37,10 +37,17 @@ approval_service_internal_port: ""
 approval_service_page_name: "{{ dmf_approval_page_name | default('') }}"
 approval_service_page_port: ""
 
+# The most connections in flight from one client address to the page. The role has no default
+# and the docs name no number: it is chosen at D12, when the cases that show which address the
+# controller sees for a client (61 and 65) are run. The role stops while it is empty or not an
+# integer of at least 1.
+approval_service_page_connection_limit: ""
+
 # The objects that expose the page. The page's Service has one port, `page`. The route and
 # the policies name the approval namespace, and the policies select the service's pods.
 approval_service_page_service_name: approval-service-page
 approval_service_page_route_name: approval-service-page
+approval_service_page_limit_name: approval-service-page-limit
 approval_service_console_policy_name: approval-service-allow-from-console
 approval_service_page_policy_name: approval-service-page-allow-from-ingress
 
