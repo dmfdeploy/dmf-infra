@@ -443,8 +443,8 @@ class LanMdnsTest(unittest.TestCase):
                 self.addCleanup(shutil.rmtree, self.workdir, ignore_errors=True)
                 self.assertEqual(self._run_with_mode("lan", ingress), self._block(nat.INTERNAL_IP))
 
-    def test_the_role_reads_the_ingress_mode_as_the_other_plays_do(self):
-        # cluster_ingress_mode first, then dmf_ingress_mode, then the ingress role's default.
+    def test_the_role_reads_cluster_ingress_mode_then_dmf_ingress_mode_then_metallb_l2(self):
+        # The order bootstrap-sandbox-profile.yml uses to set cluster_ingress_mode.
         expr = yaml.safe_load(MDNS_DEFAULTS.read_text())["lan_mdns_ingress_mode"]
 
         def mode(**variables):
