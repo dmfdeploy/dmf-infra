@@ -7,8 +7,8 @@ announcement.
 * An existing secret with a different certificate stops the play; a matching one
   changes nothing. This runs the import tasks against a stand-in for the
   cluster.
-* In LAN mode the node announces the page name with its internal address, and
-  the firewall opens UDP 5353. Public mode does neither.
+* In LAN mode the node announces the page name with the address that the
+  ingress controller's Service lists, and the firewall opens UDP 5353. Public mode does neither.
 
 Run with Ansible's Python: the checks use Ansible's own filters and the
 ansible-playbook of the same environment.
@@ -311,38 +311,64 @@ MDNS_DEFAULTS = ROOT / "roles" / "base" / "lan-mdns" / "defaults" / "main.yml"
 REFUSAL = "Refuse the ingress mode that publishes no port 443"
 
 
-def _avahi_hosts(workdir, node_ip, mode, play_vars=None, existing=None):
-    """Run 323's address tasks, the role's refusal and its hosts task; return the file text.
+SERVICE_IP = "192.0.2.50"
+OTHER_SERVICE_IP = "192.0.2.51"
+STOP_MESSAGE = (
+    "The Service kube-system/traefik has no load balancer address after 300 seconds, "
+    "so this step can't announce the page's name. Check the load balancer, then run "
+    "this step again.")
 
-    `existing` is the text of /etc/avahi/hosts before the run.
+
+def _service(*ingress, name="traefik", namespace="kube-system"):
+    """The Service the stand-in returns; `ingress` entries are the listed addresses."""
+    status = {"loadBalancer": {"ingress": list(ingress)}} if ingress else {}
+    return {"metadata": {"name": name, "namespace": namespace}, "status": status}
+
+
+# The retries and delay for the read, kept small so a stop takes seconds.
+WAIT = (2, 1)
+
+
+def _avahi_hosts(workdir, node_ip, mode, service=None, existing=None):
+    """Run the role's refusal, read, stop and hosts task; return the file text.
+
+    `service` is what the stand-in k8s_info returns. `existing` is the text of /etc/avahi/hosts
+    before the run. The stand-in logs each read in `workdir/k8s-calls`.
     """
     play = yaml.safe_load(MDNS_PLAYBOOK.read_text())[0]
     role_tasks = yaml.safe_load(MDNS_ROLE.read_text())
-    hosts_task = next(t for t in role_tasks if t["name"].startswith("Announce the approval page name"))
+
+    def role_task(name):
+        return next(t for t in role_tasks if t["name"].startswith(name))
+
     out = workdir / "avahi-hosts"
     if existing is not None:
         out.write_text(existing)
-    tasks = [t for t in map(nat._kept_task, play["tasks"]) if t is not None]
-    include = next(t for t in play["tasks"] if nat._action(t) == "ansible.builtin.include_role")
-    refusal = next(t for t in role_tasks if t["name"] == REFUSAL)
-    role_defaults = yaml.safe_load(MDNS_DEFAULTS.read_text())
-    shared = {**include["vars"], "lan_mdns_page_name": PAGE_NAME, "lan_mdns_enabled": mode == "lan",
-              "lan_mdns_ingress_mode": role_defaults["lan_mdns_ingress_mode"]}
-    tasks.append({**refusal, "vars": shared})
-    tasks.append({
-        "name": hosts_task["name"],
-        "ansible.builtin.blockinfile": {
-            **{k: v for k, v in hosts_task["ansible.builtin.blockinfile"].items()
-               if k not in ("owner", "group", "path")},
-            "path": str(out),
+    shared = {**yaml.safe_load(MDNS_DEFAULTS.read_text()),
+              "lan_mdns_page_name": PAGE_NAME, "lan_mdns_enabled": mode == "lan",
+              "lan_mdns_service_wait_retries": WAIT[0],
+              "lan_mdns_service_wait_delay": WAIT[1]}
+    read = dict(role_task("Read the ingress controller's Service"))
+    args = read.pop("kubernetes.core.k8s_info")
+    read["fake_k8s_info"] = {
+        **args, "fixture_service": service or _service({"ip": SERVICE_IP}),
+        "calls_file": str(workdir / "k8s-calls")}
+    hosts = role_task("Announce the approval page name")
+    tasks = [
+        role_task(REFUSAL),
+        read,
+        role_task("Require an address on the Service"),
+        {
+            "name": hosts["name"],
+            "ansible.builtin.blockinfile": {
+                **{k: v for k, v in hosts["ansible.builtin.blockinfile"].items()
+                   if k not in ("owner", "group", "path")},
+                "path": str(out),
+            },
+            "when": hosts["when"],
         },
-        "vars": {**include["vars"],
-                 "lan_mdns_page_name": PAGE_NAME,
-                 "lan_mdns_enabled": mode == "lan"},
-        "when": hosts_task["when"],
-    })
-    play = dict(play)
-    play["vars"] = {**play.get("vars", {}), **(play_vars or {})}
+    ]
+    tasks = [{**t, "vars": shared} for t in tasks]
     nat._run(play, tasks, node_ip, workdir)
     return out.read_text() if out.exists() else None
 
@@ -352,7 +378,7 @@ class LanMdnsTest(unittest.TestCase):
         self.workdir = pathlib.Path(tempfile.mkdtemp(prefix="lan-mdns-"))
         self.addCleanup(shutil.rmtree, self.workdir, ignore_errors=True)
 
-    def _run(self, node_ip, mode, existing=None):
+    def _run(self, node_ip, mode, existing=None, service=None):
         # The harness inventory carries no network mode; set it for the run.
         original = nat._inventory
 
@@ -364,23 +390,76 @@ class LanMdnsTest(unittest.TestCase):
 
         nat._inventory = inventory
         self.addCleanup(setattr, nat, "_inventory", original)
-        return _avahi_hosts(self.workdir, node_ip, mode, existing=existing)
+        return _avahi_hosts(self.workdir, node_ip, mode, service=service, existing=existing)
 
     MARK_BEGIN = "# BEGIN DMF approval page (managed by dmf-infra)"
     MARK_END = "# END DMF approval page (managed by dmf-infra)"
 
-    def _block(self, node_ip):
-        return f"{self.MARK_BEGIN}\n{node_ip} {PAGE_NAME}\n{self.MARK_END}\n"
+    def _block(self, address):
+        return f"{self.MARK_BEGIN}\n{address} {PAGE_NAME}\n{self.MARK_END}\n"
 
-    def test_hosts_line_is_internal_address_and_page_name(self):
-        # Catches a line that holds the declared public address on a NAT node,
-        # or one without the page name.
-        self.assertEqual(self._run(nat.INTERNAL_IP, "lan"), self._block(nat.INTERNAL_IP))
+    def _reads(self):
+        calls = self.workdir / "k8s-calls"
+        return calls.read_text().splitlines() if calls.exists() else []
 
-    def test_nat_node_announces_the_internal_address(self):
+    def test_hosts_line_is_the_services_address_and_page_name(self):
+        # Catches a line that holds the node's address, or one without the page name.
+        self.assertEqual(self._run(nat.INTERNAL_IP, "lan"), self._block(SERVICE_IP))
+        self.assertEqual(self._reads()[0], "Service kube-system/traefik")
+
+    def test_the_node_addresses_are_not_announced(self):
         text = self._run(nat.PUBLIC_IP, "lan")
-        self.assertEqual(text, self._block(nat.INTERNAL_IP))
+        self.assertEqual(text, self._block(SERVICE_IP))
         self.assertNotIn(nat.PUBLIC_IP, text)
+        self.assertNotIn(nat.INTERNAL_IP, text)
+
+    def test_the_first_listed_address_is_announced(self):
+        service = _service({"ip": SERVICE_IP}, {"ip": OTHER_SERVICE_IP})
+        self.assertEqual(self._run(nat.INTERNAL_IP, "lan", service=service),
+                         self._block(SERVICE_IP))
+
+    def test_a_changed_address_rewrites_the_line_in_place(self):
+        once = self._run(nat.INTERNAL_IP, "lan", existing="192.0.2.77 printer.local\n")
+        twice = self._run(nat.INTERNAL_IP, "lan", existing=once,
+                          service=_service({"ip": OTHER_SERVICE_IP}))
+        self.assertIn(self._block(OTHER_SERVICE_IP), twice)
+        self.assertIn("192.0.2.77 printer.local\n", twice)
+        self.assertNotIn(SERVICE_IP, twice)
+        self.assertEqual(twice.count(PAGE_NAME), 1)
+
+    def _assert_stops_with_the_message(self, service):
+        with self.assertRaises(AssertionError) as raised:
+            self._run(nat.INTERNAL_IP, "lan", service=service)
+        self.assertIn("The Service kube-system/traefik has no load balancer address after 2 "
+                      "seconds, so this step can't announce the page's name. Check the load "
+                      "balancer, then run this step again.", str(raised.exception))
+        self.assertFalse((self.workdir / "avahi-hosts").exists())
+        self.assertGreater(len(self._reads()), 1)
+
+    def test_no_address_after_the_retries_stops_the_role_and_writes_no_hosts_line(self):
+        self._assert_stops_with_the_message(_service())
+
+    def test_a_host_name_without_an_address_stops_the_role_and_writes_no_hosts_line(self):
+        self._assert_stops_with_the_message(_service({"hostname": "lb.example.test"}))
+
+    def test_the_stop_message_renders_word_for_word_with_the_defaults(self):
+        fail_msg = _task(MDNS_ROLE, "Require an address on the Service")[
+            "ansible.builtin.assert"]["fail_msg"]
+        values = {key: value for key, value in yaml.safe_load(MDNS_DEFAULTS.read_text()).items()
+                  if key.startswith("lan_mdns_service_") and key != "lan_mdns_service_address"}
+
+        def render(expr, variables):
+            return Templar(loader=DataLoader(), variables=variables).template(
+                trust_as_template(expr))
+
+        rendered = {key: render(value, {}) if isinstance(value, str) else value
+                    for key, value in values.items()}
+        text = render(fail_msg, rendered)
+        self.assertEqual(text, STOP_MESSAGE)
+
+    def test_no_read_is_made_in_public_mode(self):
+        self.assertIsNone(self._run(nat.INTERNAL_IP, "public"))
+        self.assertEqual(self._reads(), [])
 
     def test_task_uses_blockinfile_with_the_dmf_marker(self):
         # Catches a return to `copy`, which replaces the whole file.
@@ -395,7 +474,7 @@ class LanMdnsTest(unittest.TestCase):
         other = "192.0.2.77 printer.local\n"
         text = self._run(nat.INTERNAL_IP, "lan", existing=other)
         self.assertIn(other, text)
-        self.assertIn(self._block(nat.INTERNAL_IP), text)
+        self.assertIn(self._block(SERVICE_IP), text)
 
     def test_a_second_run_changes_nothing_and_updates_in_place(self):
         # Catches a task that appends a new block on every run.
@@ -432,16 +511,18 @@ class LanMdnsTest(unittest.TestCase):
             self._run_with_mode("lan", "nodeport-only")
         self.assertIn("'nodeport-only', which publishes no port 443", str(raised.exception))
         self.assertIn("Set cluster_ingress_mode (or dmf_ingress_mode) to a mode that publishes", str(raised.exception))
+        self.assertEqual(self._reads(), [])
 
     def test_nodeport_only_in_public_mode_writes_nothing_and_does_not_stop(self):
         self.assertIsNone(self._run_with_mode("public", "nodeport-only"))
+        self.assertEqual(self._reads(), [])
 
     def test_every_other_mode_in_the_lan_lane_still_writes_the_hosts_line(self):
         for ingress in ("single-node-servicelb", "metallb-l2", "metallb-bgp", "cloud-native", None):
             with self.subTest(ingress=ingress):
                 self.workdir = pathlib.Path(tempfile.mkdtemp(prefix="lan-mdns-"))
                 self.addCleanup(shutil.rmtree, self.workdir, ignore_errors=True)
-                self.assertEqual(self._run_with_mode("lan", ingress), self._block(nat.INTERNAL_IP))
+                self.assertEqual(self._run_with_mode("lan", ingress), self._block(SERVICE_IP))
 
     def test_the_role_reads_cluster_ingress_mode_then_dmf_ingress_mode_then_metallb_l2(self):
         # The order bootstrap-sandbox-profile.yml uses to set cluster_ingress_mode.

@@ -4,9 +4,17 @@
 # In public mode the role does nothing.
 lan_mdns_enabled: "{{ dmf_network_mode | default('') == 'lan' }}"
 lan_mdns_page_name: "{{ dmf_approval_page_name | default('') }}"
-# The address the name points to. The playbook sets it to the node's internal
-# address, which is the one devices on the LAN can reach.
-lan_mdns_node_address: "{{ k3s_node_ip | default(ansible_host) }}"
+# The ingress controller's Service, which the role reads for the address the
+# name points to, and how long it waits for that address (retries times delay).
+lan_mdns_service_name: "{{ cluster_ingress_service_name | default('traefik') }}"
+lan_mdns_service_namespace: "{{ cluster_ingress_service_namespace | default('kube-system') }}"
+lan_mdns_service_wait_retries: 30
+lan_mdns_service_wait_delay: 10
+# The first address the Service lists, or an empty string when it lists none or
+# only a host name. Set once the role has read the Service.
+lan_mdns_service_address: >-
+  {{ (((lan_mdns_service.resources | default([]) | first | default({})).get('status', {})
+  .get('loadBalancer', {}).get('ingress') or [{}]) | first).get('ip', '') }}
 # The ingress mode: cluster_ingress_mode, which the ingress role reads, else
 # dmf_ingress_mode, else the ingress role's default. The role stops in LAN mode
 # when the mode is `nodeport-only`, which publishes no port 443.

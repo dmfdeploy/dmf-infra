@@ -16,6 +16,33 @@
       port 443: single-node-servicelb, metallb-l2, metallb-bgp or cloud-native.
   when: lan_mdns_enabled | bool
 
+# The read gets no failure of its own: when the wait runs out, the assert below
+# stops the role with its message.
+- name: Read the ingress controller's Service
+  kubernetes.core.k8s_info:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    api_version: v1
+    kind: Service
+    name: "{{ lan_mdns_service_name }}"
+    namespace: "{{ lan_mdns_service_namespace }}"
+  register: lan_mdns_service
+  until: lan_mdns_service_address | length > 0
+  retries: "{{ lan_mdns_service_wait_retries }}"
+  delay: "{{ lan_mdns_service_wait_delay }}"
+  failed_when: false
+  when: lan_mdns_enabled | bool
+
+- name: Require an address on the Service
+  ansible.builtin.assert:
+    that:
+      - lan_mdns_service_address | length > 0
+    fail_msg: >-
+      The Service {{ lan_mdns_service_namespace }}/{{ lan_mdns_service_name }} has no load
+      balancer address after {{ lan_mdns_service_wait_retries | int * lan_mdns_service_wait_delay | int }}
+      seconds, so this step can't announce the page's name. Check the load balancer, then
+      run this step again.
+  when: lan_mdns_enabled | bool
+
 - name: Install avahi-daemon
   ansible.builtin.apt:
     name: avahi-daemon
@@ -30,7 +57,7 @@
     create: true
     marker: "# {mark} DMF approval page (managed by dmf-infra)"
     block: |
-      {{ lan_mdns_node_address }} {{ lan_mdns_page_name }}
+      {{ lan_mdns_service_address }} {{ lan_mdns_page_name }}
     owner: root
     group: root
     mode: "0644"
