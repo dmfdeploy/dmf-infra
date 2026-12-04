@@ -3,7 +3,7 @@
 # ansible-core from requirements-ansible-core.txt, the file the AWX execution
 # environment builds from, and the collections from ee/requirements.yml.
 pip==26.3
-ansible-lint==26.11.0
+ansible-lint==26.11.1
 yamllint==1.38.0
 ruff==0.17.6
 
