@@ -2,15 +2,17 @@
 
 The approval service is the page that enrolls and approves with a passkey,
 together with the audit owner that writes its record. The role
-`approval-service` deploys both in the namespace `dmf-approval`. The role
-renders them at zero replicas (`approval_service_replicas`,
-`roles/stack/operator/approval-service/defaults/main.yml:17`) until the
-playbook that switches the service on, `655-approval-service.yml`, turns it on.
+`approval-service` deploys the service in the namespace `dmf-approval`. It
+deploys the audit owner in the OpenBao namespace by default
+(`approval_service_owner_namespace`,
+`roles/stack/operator/approval-service/defaults/main.yml:9`; comment at 6-7).
+The role renders both at zero replicas (`approval_service_replicas`, `defaults/main.yml:17`)
+until a later change adds the playbook that switches the service on.
 Paths in dmf-init are relative to `src/dmf_init/` at release v0.5.1 (300ed80).
 
 ## When a step fails
 
-The service writes one JSON line for each refused step to `attempts.jsonl` in
+The service writes one JSON line for some refused steps to `attempts.jsonl` in
 its counter directory, which the role mounts at `/counter`
 (`approval_service_counter_mount_path`, `defaults/main.yml:96`). A line has
 three fields: `time` (epoch seconds), `source` (the peer address) and `reason`
@@ -18,6 +20,10 @@ three fields: `time` (epoch seconds), `source` (the peer address) and `reason`
 (`audit/counter.py:11`). The service compacts it when it passes 2000 lines
 (`audit/counter.py:58`) and writes the count of dropped lines to `counter.json`
 (`audit/counter.py:66-69`).
+
+Not every refusal is written. When nothing is live or retained, the service
+refuses without a record (`approval/public_http.py:225-226`). A call during a
+pause is not counted (`approval/limits.py:63-68`).
 
 To read the last 50 lines, run this command. It comes from the code and was not
 run against a cluster.
@@ -70,8 +76,8 @@ default, renewal starts 30 days before the certificate ends
 new certificate is in the Secret and before the old one ends. Use one of these:
 
 - Run `kubectl -n dmf-approval rollout restart deploy/approval-service`.
-- Run the playbook that switches the service on again, after the new
-  certificate is in the Secret. The pod template carries the annotation
+- Once the playbook that switches the service on exists, run it again after
+  the new certificate is in the Secret. The pod template carries the annotation
   `checksum/page-tls`, a hash of the certificate
   (`roles/stack/operator/approval-service/templates/deployment-service.yml.j2:25`),
   so a changed certificate restarts the pod.
