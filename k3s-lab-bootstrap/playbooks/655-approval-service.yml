@@ -8,10 +8,10 @@
     - "{{ playbook_dir }}/../vars/dmf-approval.yml"
   roles:
     - role: base/cluster-ready
-      when: dmf_approval_page_name | default('') | length > 0
+      when: dmf_approval_on | default(false)
     - role: stack/operator/approval-service
       vars:
         approval_service_replicas: 1
         approval_service_audit_owner_replicas: 1
         approval_service_image: "{{ dmf_registry_host_effective ~ '/dmf-init-approval@' ~ dmf_approval_image_digest }}"
-      when: dmf_approval_page_name | default('') | length > 0
+      when: dmf_approval_on | default(false)

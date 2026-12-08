@@ -193,7 +193,7 @@
     # Zot accepts OCI images only, so an override must name a dmf-cms release
     # published with OCI media types (0.42.0 or later).
     # Where a page name is set, the tag is the released console (vars/dmf-cms-release.yml).
-    dmf_cms_image_tag: "{{ cms_image_tag_override | default(dmf_cms_release_tag if (dmf_approval_page_name | default('') | length > 0) else (lookup('pipe', 'git -C ' ~ playbook_dir ~ '/../../../dmf-cms show origin/main:VERSION') | trim)) }}"
+    dmf_cms_image_tag: "{{ cms_image_tag_override | default(dmf_cms_release_tag if (dmf_approval_on | default(false)) else (lookup('pipe', 'git -C ' ~ playbook_dir ~ '/../../../dmf-cms show origin/main:VERSION') | trim)) }}"
 
     # NMOS image/chart tags. These match awx-integration defaults; fallbacks
     # keep this play standalone-runnable without loading role defaults.
@@ -343,7 +343,7 @@
 
     # Entries mirrored whole vs. by single platform. all_platforms is only
     # ever set to true, so "defined" selects the whole-index entries.
-    zot_seed_images_index: "{{ zot_seed_images | rejectattr('name', 'in', [] if (dmf_approval_page_name | default('') | length > 0) else ['dmf-init-approval']) | selectattr('all_platforms', 'defined') | list }}"
+    zot_seed_images_index: "{{ zot_seed_images | rejectattr('name', 'in', [] if (dmf_approval_on | default(false)) else ['dmf-init-approval']) | selectattr('all_platforms', 'defined') | list }}"
     zot_seed_images_single: "{{ zot_seed_images | rejectattr('all_platforms', 'defined') | list }}"
 
     # OCI Helm charts to mirror from GHCR → Zot. Skopeo handles chart

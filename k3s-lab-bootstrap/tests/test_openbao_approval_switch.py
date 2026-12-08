@@ -20,9 +20,12 @@ SANDBOX, OTHER = ROOT / "bootstrap-sandbox-provision-post-seed.yml", ROOT / "boo
 CMS = ROOT / "roles/stack/operator/cms"
 APPROVAL_VARS, RELEASE_VARS = ROOT / "vars/dmf-approval.yml", ROOT / "vars/dmf-cms-release.yml"
 DIGEST = "sha256:234b3d22b3cbc0e1f05f1cbed3fff587429f1701a2864c284ba431e66ae6955f"
-PAGE = {"dmf_approval_page_name": "approval.example.test"}
+NAME = {"dmf_approval_page_name": "approval.example.test"}
+PAGE = {**NAME, "dmf_release_profile": "sandbox-single-node"}  # the page name on the sandbox profile: the switch is on
+NAME_ONLY = [NAME, {**NAME, "dmf_release_profile": "lab"}]  # a page name without the sandbox profile: the switch is off
+OFF = [{}, {"dmf_approval_page_name": ""}, {"dmf_release_profile": "sandbox-single-node"}, *NAME_ONLY]
 LOOKUP = re.compile(r"lookup\('pipe',[^)]*\)")
-HAS_NAME = "dmf_approval_page_name | default('') | length > 0"
+SWITCH = "dmf_approval_on | default(false)"
 
 
 def imports(path):
@@ -46,7 +49,7 @@ class Playbook655(unittest.TestCase):
         self.assertEqual(play["vars_files"], ["{{ playbook_dir }}/../vars/service-hosts.yml", "{{ playbook_dir }}/../vars/dmf-approval.yml"])
         cluster, role = play["roles"]
         self.assertEqual((cluster["role"], role["role"]), ("base/cluster-ready", "stack/operator/approval-service"))
-        self.assertEqual(cluster["when"], "dmf_approval_page_name | default('') | length > 0")
+        self.assertEqual(cluster["when"], SWITCH)
         self.assertEqual(role["when"], cluster["when"])
         self.assertEqual(role["vars"], {"approval_service_replicas": 1, "approval_service_audit_owner_replicas": 1,
                                         "approval_service_image": "{{ dmf_registry_host_effective ~ '/dmf-init-approval@' ~ dmf_approval_image_digest }}"})
@@ -69,7 +72,9 @@ class Playbook655(unittest.TestCase):
 
 class PinnedValues(unittest.TestCase):
     def test_the_two_vars_files_hold_exactly_the_pinned_values(self):
-        self.assertEqual(yaml.safe_load(APPROVAL_VARS.read_text()), {"dmf_approval_image_tag": "0.5.1", "dmf_approval_image_digest": DIGEST})
+        pinned = yaml.safe_load(APPROVAL_VARS.read_text())
+        self.assertEqual(pinned.pop("dmf_approval_on"), "{{ (dmf_approval_page_name | default('') | length > 0) and (dmf_release_profile | default('')) == 'sandbox-single-node' }}")
+        self.assertEqual(pinned, {"dmf_approval_image_tag": "0.5.1", "dmf_approval_image_digest": DIGEST})
         self.assertEqual(yaml.safe_load(RELEASE_VARS.read_text()), {"dmf_cms_release_tag": "0.44.0"})
         self.assertRegex(DIGEST, r"^sha256:[0-9a-f]{64}$")
 
@@ -84,7 +89,7 @@ class PinnedValues(unittest.TestCase):
     def test_630_lists_the_entry_for_mirroring_only_with_a_page_name(self):
         play = _play(P630)
         expression = "{{ zot_seed_images_index | map(attribute='name') | list }}"
-        for extra, present in ((PAGE, True), ({}, False), ({"dmf_approval_page_name": ""}, False)):
+        for extra, present in [(PAGE, True)] + [(off, False) for off in OFF]:
             got = _render(files_of(play), {**play["vars"], **extra}, {"names": expression})["names"]
             self.assertEqual("dmf-init-approval" in got, present, extra)
             self.assertIn("dmf-promsd", got)  # the other whole-index entries stay
@@ -92,13 +97,13 @@ class PinnedValues(unittest.TestCase):
 
 class ConsoleTag(unittest.TestCase):
     def tags(self, expression, play_vars, vars_files):
-        """The tag for each case: override set with and without a page name, a page name only, neither."""
+        """The tag for each case: override set with and without the switch, the switch only, neither."""
         cases = {"override_page": {**PAGE, "cms_image_tag_override": "7.7.7"}, "override": {"cms_image_tag_override": "7.7.7"},
-                 "page": PAGE, "neither": {}}
+                 "page": PAGE, "neither": {}, "name_only": NAME}
         return {name: _render(vars_files, {**play_vars, **extra}, {"tag": no_lookup(expression)})["tag"] for name, extra in cases.items()}
 
     def check(self, got):
-        self.assertEqual(got, {"override_page": "7.7.7", "override": "7.7.7", "page": "0.44.0", "neither": "9.9.9"})
+        self.assertEqual(got, {"override_page": "7.7.7", "override": "7.7.7", "page": "0.44.0", "neither": "9.9.9", "name_only": "9.9.9"})
 
     def test_630_takes_the_override_then_the_release_with_a_page_name_then_the_lookup(self):
         play = _play(P630)
@@ -107,22 +112,26 @@ class ConsoleTag(unittest.TestCase):
 
     def test_the_console_role_takes_the_override_then_the_release_with_a_page_name_then_the_lookup(self):
         expression = yaml.safe_load((CMS / "defaults/main.yml").read_text())["cms_image_tag"]
-        self.check(self.tags(expression, {"cms_chart_source_path": "/chart"}, [str(RELEASE_VARS)]))
+        self.check(self.tags(expression, {"cms_chart_source_path": "/chart"}, [str(APPROVAL_VARS), str(RELEASE_VARS)]))
 
     def test_the_lookup_branch_is_the_only_place_that_reads_the_checkout(self):
         for expression in (_play(P630)["vars"]["dmf_cms_image_tag"], yaml.safe_load((CMS / "defaults/main.yml").read_text())["cms_image_tag"]):
             self.assertEqual(len(LOOKUP.findall(expression)), 1)
-            self.assertRegex(expression, r"default\(dmf_cms_release_tag if \(" + re.escape(HAS_NAME) + r"\) else \(lookup")
+            self.assertRegex(expression, r"default\(dmf_cms_release_tag if \(" + re.escape(SWITCH) + r"\) else \(lookup")
 
     def test_650_loads_the_release_file_and_the_value_comes_from_the_role_default_alone(self):
-        self.assertIn("{{ playbook_dir }}/../vars/dmf-cms-release.yml", _play(P650)["vars_files"])
+        files = _play(P650)["vars_files"]
+        self.assertIn("{{ playbook_dir }}/../vars/dmf-cms-release.yml", files)
+        self.assertIn("{{ playbook_dir }}/../vars/dmf-approval.yml", files)
         self.assertNotIn("cms_approval_enabled", P650.read_text())
         for prelude in ROOT.glob("bootstrap-sandbox-*.yml"):  # the manage lane runs 650 without the prelude
             self.assertNotIn("cms_approval_enabled", prelude.read_text(), prelude.name)
         value = defaults(CMS)["cms_approval_enabled"]
-        self.assertEqual(value, "{{ " + HAS_NAME + " }}")
-        for extra, expected in ((PAGE, True), ({}, False), ({"dmf_approval_page_name": ""}, False)):
-            self.assertIs(Templar(loader=LOADER, variables=extra).template(trust_as_template(value)), expected, extra)
+        self.assertEqual(value, "{{ " + SWITCH + " }}")
+        for extra, expected in [(PAGE, True)] + [(off, False) for off in OFF]:
+            got = _render([str(APPROVAL_VARS)], {**extra}, {"v": value})["v"]
+            self.assertEqual(got, str(expected), extra)
+        self.assertIs(Templar(loader=LOADER, variables={}).template(trust_as_template(value)), False)
 
 
 class LauncherFiles(unittest.TestCase):
