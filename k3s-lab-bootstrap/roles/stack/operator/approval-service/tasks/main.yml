@@ -196,3 +196,7 @@
     kubeconfig: /etc/rancher/k3s/k3s.yaml
     state: present
     definition: "{{ lookup('template', 'exposure.yml.j2') | from_yaml_all | list }}"
+
+- name: Wait for the approval service
+  ansible.builtin.include_tasks: ready.yml
+  when: approval_service_replicas | int > 0

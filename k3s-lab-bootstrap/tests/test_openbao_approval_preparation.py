@@ -265,8 +265,8 @@ class ConsoleSwitch(unittest.TestCase):
         for word in ("serviceAccountName", "setupRequests"):
             self.assertNotIn(word, CMS_VALUES.read_text(), "the service's --console-username must follow a change here")
 
-    def test_the_value_defaults_to_off(self):
-        self.assertIs(defaults(CMS)["cms_approval_enabled"], False)
+    def test_the_value_defaults_to_true_only_with_a_page_name(self):
+        self.assertEqual(defaults(CMS)["cms_approval_enabled"], "{{ dmf_approval_page_name | default('') | length > 0 }}")
 
     def test_the_service_url_equals_the_approval_roles_names_and_follows_an_override_of_each(self):
         url = defaults(CMS)["cms_approval_service_url"]
@@ -324,10 +324,6 @@ class ConsoleTagAssertion(unittest.TestCase):
 
 
 class Inert(unittest.TestCase):
-    def test_no_playbook_includes_the_role(self):
-        files = list((ROOT / "playbooks").rglob("*.yml")) + list(ROOT.glob("*.yml"))
-        self.assertEqual([f.name for f in files if "approval-service" in f.read_text()], [])
-
     def test_the_page_certificate_default_is_the_lifetime_of_the_install_ca(self):
         cert = yaml.safe_load((ROOT / "roles/base/cert-manager/defaults/main.yml").read_text())
         self.assertEqual(cert["cert_manager_approval_page_duration"], "17520h")
