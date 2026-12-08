@@ -5,6 +5,7 @@
   gather_facts: false
   vars_files:
     - "{{ playbook_dir }}/../vars/service-hosts.yml"
+    - "{{ playbook_dir }}/../vars/dmf-approval.yml"
     - "{{ playbook_dir }}/../vars/dmf-cms-release.yml"
   roles:
     - base/cluster-ready

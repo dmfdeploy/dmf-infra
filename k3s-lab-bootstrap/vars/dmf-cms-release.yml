@@ -1,4 +1,4 @@
 ---
 # The released console that the approval service works with. Playbooks 630 and 650 use
-# it where dmf_approval_page_name is set, unless cms_image_tag_override is set.
+# it where dmf_approval_on is true, unless cms_image_tag_override is set.
 dmf_cms_release_tag: "0.44.0"

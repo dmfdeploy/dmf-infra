@@ -68,16 +68,16 @@ cms_image_repository: "{{ dmf_registry_host_effective }}/dmf-cms"
 # independent of the checked-out branch (offline-safe: reads the last-fetched
 # ref). This is the single source of truth — never hardcode a tag here.
 # Override with cms_image_tag_override in inventory only for hotfix testing
-# (the one override var, shared with 630-zot-seed-platform.yml). Where a page name is set,
+# (the one override var, shared with 630-zot-seed-platform.yml). Where dmf_approval_on is true,
 # the tag is dmf_cms_release_tag (vars/dmf-cms-release.yml) unless the override is set.
-cms_image_tag: "{{ cms_image_tag_override | default(dmf_cms_release_tag if (dmf_approval_page_name | default('') | length > 0) else (lookup('pipe', 'git -C ' ~ cms_chart_source_path ~ '/../.. show origin/main:VERSION') | trim)) }}"
+cms_image_tag: "{{ cms_image_tag_override | default(dmf_cms_release_tag if (dmf_approval_on | default(false)) else (lookup('pipe', 'git -C ' ~ cms_chart_source_path ~ '/../.. show origin/main:VERSION') | trim)) }}"
 cms_image_pull_policy: IfNotPresent
 
-# The approval service. The chart's approval.enabled follows cms_approval_enabled, which is on
-# where a page name is set.
+# The approval service. The chart's approval.enabled follows cms_approval_enabled, which follows
+# dmf_approval_on (vars/dmf-approval.yml).
 # The URL follows the approval role's names without loading that role's defaults, so an
 # inventory override of any of the three is followed.
-cms_approval_enabled: "{{ dmf_approval_page_name | default('') | length > 0 }}"
+cms_approval_enabled: "{{ dmf_approval_on | default(false) }}"
 cms_approval_service_url: "http://{{ approval_service_internal_service_name | default('approval-service-internal') }}.{{ approval_service_namespace | default('dmf-approval') }}.svc.cluster.local:{{ approval_service_internal_port | default(8080) }}"
 
 # Authentik API for passkey enrollment (self-service device enrollment).

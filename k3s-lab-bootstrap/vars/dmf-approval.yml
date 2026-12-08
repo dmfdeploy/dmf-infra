@@ -1,6 +1,8 @@
 ---
-# The dmf-init-approval image. Playbooks 630 and 655 load this file. The digest is the
+# The dmf-init-approval image. Playbooks 630, 650 and 655 load this file. The digest is the
 # OCI index digest that 630 copies and 655 names. The tag is a label.
 # To bump: release dmf-init, read the new index digest, change both lines, rerun 630 and 655.
 dmf_approval_image_tag: "0.5.1"
 dmf_approval_image_digest: "sha256:234b3d22b3cbc0e1f05f1cbed3fff587429f1701a2864c284ba431e66ae6955f"
+# True where a page name is set on a sandbox-single-node install, the only install that runs 655.
+dmf_approval_on: "{{ (dmf_approval_page_name | default('') | length > 0) and (dmf_release_profile | default('')) == 'sandbox-single-node' }}"

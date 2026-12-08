@@ -265,8 +265,8 @@ class ConsoleSwitch(unittest.TestCase):
         for word in ("serviceAccountName", "setupRequests"):
             self.assertNotIn(word, CMS_VALUES.read_text(), "the service's --console-username must follow a change here")
 
-    def test_the_value_defaults_to_true_only_with_a_page_name(self):
-        self.assertEqual(defaults(CMS)["cms_approval_enabled"], "{{ dmf_approval_page_name | default('') | length > 0 }}")
+    def test_the_value_follows_the_approval_switch(self):
+        self.assertEqual(defaults(CMS)["cms_approval_enabled"], "{{ dmf_approval_on | default(false) }}")
 
     def test_the_service_url_equals_the_approval_roles_names_and_follows_an_override_of_each(self):
         url = defaults(CMS)["cms_approval_service_url"]
