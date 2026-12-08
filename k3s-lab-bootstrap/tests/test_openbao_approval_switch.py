@@ -23,7 +23,6 @@ DIGEST = "sha256:234b3d22b3cbc0e1f05f1cbed3fff587429f1701a2864c284ba431e66ae6955
 PAGE = {"dmf_approval_page_name": "approval.example.test"}
 LOOKUP = re.compile(r"lookup\('pipe',[^)]*\)")
 HAS_NAME = "dmf_approval_page_name | default('') | length > 0"
-TLS_REFUSAL = "refusing to start: the page's certificate or key isn't usable"  # dmf-init 300ed80, approval/serve.py:24
 
 
 def imports(path):
@@ -139,105 +138,23 @@ class LauncherFiles(unittest.TestCase):
         self.assertEqual([f.name for f in PLAYBOOKS.rglob("*.yml") if "stack/operator/approval-service" in f.read_text()], ["655-approval-service.yml"])
 
 
-def ready_tasks():
-    tasks = yaml.safe_load((ROLE / "tasks/ready.yml").read_text())
-    (block,) = tasks
-    return block["block"], {t["name"]: t for t in block["rescue"]}
-
-
-def pod(*statuses, restarts=0):
-    return {"metadata": {"name": "approval-service-0"},
-            "status": {"containerStatuses": [{"restartCount": restarts, **s} for s in statuses]}}
-
-
-RUNNING = {"state": {"running": {}}, "lastState": {}}
-PULL = {"state": {"waiting": {"reason": "ErrImagePull"}}}
-BACKOFF = {"state": {"waiting": {"reason": "ImagePullBackOff"}}}
-OOM = {"lastState": {"terminated": {"reason": "OOMKilled"}}}
-CRASH = {"state": {"waiting": {"reason": "CrashLoopBackOff"}}, "lastState": {"terminated": {"reason": "Error"}}}
-TEXTS = {
-    "pull": "The approval service's image could not be pulled. Check that the cluster's registry holds dmf-init-approval: kubectl -n dmf-approval describe pod -l app.kubernetes.io/name=approval-service",
-    "memory": "The approval service ran out of memory and stopped. Its limit is approval_service_memory_limit. See: kubectl -n dmf-approval describe pod -l app.kubernetes.io/name=approval-service",
-    "certificate": "The approval service refused the page's certificate or key. Check the Secret dmf-approval-page-tls and its Certificate: kubectl -n dmf-approval get certificate dmf-approval-page",
-    "other": "The approval service did not get ready. Read its log: kubectl -n dmf-approval logs deploy/approval-service, with --previous after a restart",
-}
+ROLE_TASKS = ROLE / "tasks"
 
 
 class Readiness(unittest.TestCase):
-    def cause(self, pods, log=None):
-        _, rescue = ready_tasks()
-        variables = {**defaults(ROLE), "approval_service_pods": {"resources": pods}}
-        if log is not None:
-            variables["approval_service_log"] = {"log": log}
-        expression = rescue["Name the cause"]["ansible.builtin.set_fact"]["approval_service_cause"]
-        return Templar(loader=LOADER, variables=variables).template(trust_as_template(expression)).strip()
-
-    def test_the_wait_is_30_tries_10_seconds_apart_and_runs_only_with_a_replica(self):
-        wait, _ = ready_tasks()
-        self.assertEqual((wait[0]["retries"], wait[0]["delay"]), ("{{ approval_service_ready_retries }}", "{{ approval_service_ready_delay }}"))
-        raw = defaults(ROLE)
-        self.assertEqual((raw["approval_service_ready_retries"], raw["approval_service_ready_delay"]), (30, 10))
-        include = yaml.safe_load((ROLE / "tasks/main.yml").read_text())[-1]
+    def test_the_wait_is_the_rollout_status_of_the_deployment_and_runs_only_with_a_replica(self):
+        (block,) = yaml.safe_load((ROLE_TASKS / "ready.yml").read_text())
+        (wait,) = block["block"]
+        self.assertEqual(wait["ansible.builtin.command"]["cmd"],
+                         "k3s kubectl -n {{ approval_service_namespace }} rollout status deploy/{{ approval_service_name }} --timeout=300s")
+        self.assertIs(wait["changed_when"], False)
+        (stop,) = block["rescue"]
+        self.assertEqual(stop["ansible.builtin.fail"]["msg"],
+                         "The approval service did not get ready. To see why, run "
+                         "kubectl -n dmf-approval describe pod -l app.kubernetes.io/name=approval-service "
+                         "and kubectl -n dmf-approval logs deploy/approval-service (add --previous after a restart).")
+        include = yaml.safe_load((ROLE_TASKS / "main.yml").read_text())[-1]
         self.assertEqual((include["ansible.builtin.include_tasks"], include["when"]), ("ready.yml", "approval_service_replicas | int > 0"))
-
-    def test_the_wait_ends_when_the_applied_generation_is_updated_and_one_replica_is_ready(self):
-        wait, _ = ready_tasks()
-        until = wait[0]["until"]
-        done = {"metadata": {"generation": 3}, "spec": {"replicas": 1}, "status": {"observedGeneration": 3, "updatedReplicas": 1, "readyReplicas": 1}}
-
-        def deployment(**status):
-            return {**done, "status": {**done["status"], **status}}
-
-        cases = (([], False), ([{"metadata": {"generation": 3}, "spec": {"replicas": 1}, "status": {}}], False),
-                 ([deployment(readyReplicas=0)], False),
-                 ([deployment(observedGeneration=2)], False),  # the old pod is still ready, the new generation is not seen
-                 ([deployment(updatedReplicas=0)], False),  # seen, but no replica of the new template yet
-                 ([deployment()], True))
-        for resources, expected in cases:
-            got = Templar(loader=LOADER, variables={"approval_service_deployment": {"resources": resources}}).template(trust_as_template("{{ " + until + " }}"))
-            self.assertIs(got, expected, resources)
-
-    def test_each_cause_is_named_from_the_pod_records_and_the_log(self):
-        self.assertEqual(self.cause([pod(RUNNING)]), "other")  # a record as the cluster writes it, with an empty last state
-        self.assertEqual(self.cause([{"metadata": {"name": "p"}, "status": {}}]), "other")  # no container status yet
-        self.assertEqual(self.cause([pod(PULL)]), "pull")
-        self.assertEqual(self.cause([pod(BACKOFF)]), "pull")
-        self.assertEqual(self.cause([pod(OOM)]), "memory")
-        self.assertEqual(self.cause([pod(CRASH)], log=TLS_REFUSAL + "\n"), "certificate")
-        self.assertEqual(self.cause([pod(CRASH)], log="Traceback: something else"), "other")
-        self.assertEqual(self.cause([pod(CRASH)], log=""), "other")
-        self.assertEqual(self.cause([pod(CRASH)]), "other")  # no log read
-        self.assertEqual(self.cause([]), "other")  # no pod
-
-    def test_the_first_cause_that_holds_wins(self):
-        self.assertEqual(self.cause([pod({**PULL, **OOM})], log=TLS_REFUSAL), "pull")
-        self.assertEqual(self.cause([pod({**CRASH, **OOM})], log=TLS_REFUSAL), "memory")
-        self.assertEqual(self.cause([pod(CRASH, PULL)]), "pull")  # any container of any pod
-
-    def test_each_stop_text_is_fixed_and_reads_nothing_but_the_cause(self):
-        _, rescue = ready_tasks()
-        msg = rescue["Stop with the cause"]["ansible.builtin.fail"]["msg"]
-        self.assertEqual(set(re.findall(r"approval_service_\w+", msg.split("}[")[1])), {"approval_service_cause"})
-        for cause, text in TEXTS.items():
-            got = Templar(loader=LOADER, variables={"approval_service_cause": cause}).template(trust_as_template(msg))
-            self.assertEqual(got, text)
-        for name in ("pods", "log", "deployment"):
-            self.assertNotIn(f"approval_service_{name}", msg)
-
-    def test_the_log_read_hides_its_result_survives_a_failed_read_and_takes_the_previous_log_after_a_restart(self):
-        _, rescue = ready_tasks()
-        read = rescue["Read the service's log"]
-        self.assertIs(read["no_log"], True)
-        self.assertIs(read["failed_when"], False)
-        self.assertEqual(read["when"], "approval_service_pods.resources | length > 0")
-        for restarts, previous in ((0, False), (2, True)):
-            variables = {"approval_service_pods": {"resources": [pod({}, restarts=restarts)]}}
-            got = Templar(loader=LOADER, variables=variables).template(trust_as_template(read["kubernetes.core.k8s_log"]["previous"]))
-            self.assertIs(got, previous, restarts)
-
-    def test_the_match_text_is_the_text_the_service_prints_for_a_certificate_it_cannot_use(self):
-        # The same text as PAGE_TLS_REFUSAL in dmf-init 300ed80, approval/serve.py:24.
-        self.assertEqual(defaults(ROLE)["approval_service_tls_refusal"], TLS_REFUSAL)
 
 
 if __name__ == "__main__":
