@@ -124,7 +124,8 @@ cert_manager_approval_page_name: "{{ dmf_approval_page_name | default('') }}"
 cert_manager_approval_page_namespace: dmf-approval
 cert_manager_approval_page_certificate: dmf-approval-page
 cert_manager_approval_page_secret: dmf-approval-page-tls
-cert_manager_approval_page_duration: 8760h
+# The same as the lifetime of the install's CA (730 days), which dmf-init creates.
+cert_manager_approval_page_duration: 17520h
 # SAN set for the collapsed default cert: apex + wildcard under the base domain.
 cert_manager_local_ca_dns_names:
   - "{{ cert_manager_cluster_domain | default('dmf.test') }}"

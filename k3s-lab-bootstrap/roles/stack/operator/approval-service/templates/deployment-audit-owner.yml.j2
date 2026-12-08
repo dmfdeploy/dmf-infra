@@ -1,7 +1,7 @@
 {# The audit owner: the one writer of the record. It has zero replicas until D12 and the strategy
    Recreate, so the old pod stops before a new one starts. It mounts the record volume
    read-write, and the revoker keeps its read-only mount. Both pods run on the record node.
-   The container takes the image's own command, and the settings of D5's entry point arrive with D12.
+   The container sets the owner's command, the record directory and the port.
    The pod keeps its account token, because the owner calls token review. #}
 apiVersion: apps/v1
 kind: Deployment
@@ -29,11 +29,15 @@ spec:
         runAsNonRoot: true
         runAsUser: 65534
         runAsGroup: 65534
+        fsGroup: 65534
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: audit-owner
           image: {{ approval_service_image | to_json }}
+          command: {{ approval_service_owner_command | to_json }}
+          args: {{ ['--directory', approval_service_record_mount_path, '--port', approval_service_audit_owner_port | string] | to_json }}
           env:
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"

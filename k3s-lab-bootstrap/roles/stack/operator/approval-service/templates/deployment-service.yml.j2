@@ -21,6 +21,8 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: {{ approval_service_name | to_json }}
+      annotations:
+        checksum/page-tls: {{ approval_service_page_tls_checksum | default('') | to_json }}
     spec:
       serviceAccountName: {{ approval_service_name | to_json }}
       nodeSelector:
@@ -29,20 +31,36 @@ spec:
         runAsNonRoot: true
         runAsUser: 65534
         runAsGroup: 65534
+        fsGroup: 65534
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: approval-service
           image: {{ approval_service_image | to_json }}
-{% if approval_service_command | length > 0 %}
           command: {{ approval_service_command | to_json }}
-{% endif %}
+          args: {{ [
+            '--state-dir', approval_service_state_mount_path,
+            '--counter-dir', approval_service_counter_mount_path,
+            '--catalogue-dir', approval_service_catalogue_mount_path,
+            '--rp-id', approval_service_page_name,
+            '--origin', 'https://' ~ approval_service_page_name,
+            '--console-username', 'system:serviceaccount:' ~ approval_service_console_namespace ~ ':' ~ approval_service_console_account,
+            '--public-port', approval_service_page_port | string,
+            '--internal-port', approval_service_internal_port | string,
+            '--owner-url', 'http://' ~ approval_service_audit_owner_name ~ '.' ~ approval_service_owner_namespace ~ '.svc.cluster.local:' ~ approval_service_audit_owner_port,
+            '--owner-token-file', approval_service_owner_token_mount_path ~ '/token',
+            '--page-cert-file', approval_service_page_tls_mount_path ~ '/' ~ approval_service_page_cert_file,
+            '--page-key-file', approval_service_page_tls_mount_path ~ '/' ~ approval_service_page_key_file,
+          ] | to_json }}
           env:
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
             - name: PYTHONUNBUFFERED
               value: "1"
           ports:
+            - name: page
+              containerPort: {{ approval_service_page_port | int }}
             - name: internal
               containerPort: {{ approval_service_internal_port | int }}
           resources:
@@ -69,6 +87,9 @@ spec:
             - name: owner-token
               mountPath: {{ approval_service_owner_token_mount_path | to_json }}
               readOnly: true
+            - name: page-tls
+              mountPath: {{ approval_service_page_tls_mount_path | to_json }}
+              readOnly: true
       volumes:
         - name: state
           persistentVolumeClaim:
@@ -80,6 +101,10 @@ spec:
           configMap:
             name: {{ approval_service_catalogue_configmap_name | to_json }}
             defaultMode: 0444
+        - name: page-tls
+          secret:
+            secretName: {{ approval_service_page_tls_secret | to_json }}
+            defaultMode: 0440
         - name: owner-token
           projected:
             sources:

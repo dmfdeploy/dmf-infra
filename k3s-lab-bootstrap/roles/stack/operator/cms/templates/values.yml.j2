@@ -101,6 +101,12 @@ mxl:
   endpoints: {{ cms_mxl_endpoints | trim | to_json }}
 {% endif %}
 
+{% if cms_approval_enabled | default(false) | bool %}
+approval:
+  enabled: true
+  serviceUrl: {{ cms_approval_service_url | to_json }}
+
+{% endif %}
 forgejo:
   apiUrl: {{ ("http://forgejo-http." ~ (forgejo_namespace | default('forgejo')) ~ ".svc.cluster.local:3000") | to_json }}
   apiToken:
