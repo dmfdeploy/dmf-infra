@@ -61,8 +61,11 @@ an integer of at least 1 (`roles/stack/operator/approval-service/tasks/main.yml:
 The service reads its certificate files once, at start
 (`approval/public_http.py:83-90`). Each time cert-manager writes a new
 certificate to the Secret `dmf-approval-page-tls`, the service needs a
-restart. Nothing restarts it on its own. By default, renewal starts 30 days
-before the certificate ends (`cert_manager_local_ca_renew_before`,
+restart. Nothing restarts it on its own today. A later change, row D12c of the
+[build plan](https://github.com/dmfdeploy/dmfdeploy/blob/main/docs/plans/operator-unlock-wp5-wp9-build-plan.md),
+lets the service take up a renewed certificate without a playbook run. By
+default, renewal starts 30 days before the certificate ends
+(`cert_manager_local_ca_renew_before`,
 `roles/base/cert-manager/defaults/main.yml:114`). Restart the service after the
 new certificate is in the Secret and before the old one ends. Use one of these:
 
