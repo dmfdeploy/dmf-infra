@@ -192,7 +192,8 @@
     #
     # Zot accepts OCI images only, so an override must name a dmf-cms release
     # published with OCI media types (0.42.0 or later).
-    # Where a page name is set, the tag is the released console (vars/dmf-cms-release.yml).
+    # Where dmf_approval_on is true, the tag is the released console (vars/dmf-cms-release.yml),
+    # unless cms_image_tag_override is set.
     dmf_cms_image_tag: "{{ cms_image_tag_override | default(dmf_cms_release_tag if (dmf_approval_on | default(false)) else (lookup('pipe', 'git -C ' ~ playbook_dir ~ '/../../../dmf-cms show origin/main:VERSION') | trim)) }}"
 
     # NMOS image/chart tags. These match awx-integration defaults; fallbacks
