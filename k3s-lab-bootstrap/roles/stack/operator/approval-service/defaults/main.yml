@@ -104,12 +104,6 @@ approval_service_catalogue_mount_path: /catalogue
 approval_service_owner_token_mount_path: /var/run/secrets/approval-audit-owner
 approval_service_token_seconds: 600
 
-# The wait for the service to be ready: 30 tries, 10 seconds apart.
-approval_service_ready_retries: 30
-approval_service_ready_delay: 10
-# The text that the service prints when it can't use the page's certificate or key (dmf-init, approval/serve.py).
-approval_service_tls_refusal: "refusing to start: the page's certificate or key isn't usable"
-
 approval_service_cpu_request: 25m
 approval_service_memory_request: 64Mi
 approval_service_cpu_limit: 250m
