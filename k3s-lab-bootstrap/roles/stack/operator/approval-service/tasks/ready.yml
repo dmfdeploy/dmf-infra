@@ -6,11 +6,16 @@
       ansible.builtin.command:
         cmd: k3s kubectl -n {{ approval_service_namespace }} rollout status deploy/{{ approval_service_name }} --timeout=300s
       changed_when: false
+    - name: Wait for the audit owner
+      ansible.builtin.command:
+        cmd: k3s kubectl -n {{ approval_service_owner_namespace }} rollout status deploy/{{ approval_service_audit_owner_name }} --timeout=300s
+      changed_when: false
   rescue:
     - name: Stop with the commands to read
       ansible.builtin.fail:
         msg: >-
-          The approval service did not get ready. To see why, run
-          kubectl -n dmf-approval describe pod -l app.kubernetes.io/name=approval-service
-          and kubectl -n dmf-approval logs deploy/approval-service
-          (add --previous after a restart).
+          The approval service or its audit owner did not get ready. To see why, run
+          kubectl -n {{ approval_service_namespace }} describe pod -l app.kubernetes.io/name={{ approval_service_name }}
+          and kubectl -n {{ approval_service_namespace }} logs deploy/{{ approval_service_name }}
+          (add --previous after a restart). For the audit owner, run
+          kubectl -n {{ approval_service_owner_namespace }} logs deploy/{{ approval_service_audit_owner_name }}.

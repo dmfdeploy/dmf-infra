@@ -153,15 +153,20 @@ ROLE_TASKS = ROLE / "tasks"
 class Readiness(unittest.TestCase):
     def test_the_wait_is_the_rollout_status_of_the_deployment_and_runs_only_with_a_replica(self):
         (block,) = yaml.safe_load((ROLE_TASKS / "ready.yml").read_text())
-        (wait,) = block["block"]
+        wait, owner = block["block"]
         self.assertEqual(wait["ansible.builtin.command"]["cmd"],
                          "k3s kubectl -n {{ approval_service_namespace }} rollout status deploy/{{ approval_service_name }} --timeout=300s")
+        self.assertEqual(owner["ansible.builtin.command"]["cmd"],
+                         "k3s kubectl -n {{ approval_service_owner_namespace }} rollout status deploy/{{ approval_service_audit_owner_name }} --timeout=300s")
         self.assertIs(wait["changed_when"], False)
+        self.assertIs(owner["changed_when"], False)
         (stop,) = block["rescue"]
         self.assertEqual(stop["ansible.builtin.fail"]["msg"],
-                         "The approval service did not get ready. To see why, run "
-                         "kubectl -n dmf-approval describe pod -l app.kubernetes.io/name=approval-service "
-                         "and kubectl -n dmf-approval logs deploy/approval-service (add --previous after a restart).")
+                         "The approval service or its audit owner did not get ready. To see why, run "
+                         "kubectl -n {{ approval_service_namespace }} describe pod -l app.kubernetes.io/name={{ approval_service_name }} "
+                         "and kubectl -n {{ approval_service_namespace }} logs deploy/{{ approval_service_name }} "
+                         "(add --previous after a restart). For the audit owner, run "
+                         "kubectl -n {{ approval_service_owner_namespace }} logs deploy/{{ approval_service_audit_owner_name }}.")
         include = yaml.safe_load((ROLE_TASKS / "main.yml").read_text())[-1]
         self.assertEqual((include["ansible.builtin.include_tasks"], include["when"]), ("ready.yml", "approval_service_replicas | int > 0"))
 
