@@ -213,7 +213,7 @@ Two point to [dmfdeploy/dmfdeploy#864](https://github.com/dmfdeploy/dmfdeploy/is
 5. The approval page's route names one `MiddlewareTCP` that sets
    `inFlightConn` from `approval_service_page_connection_limit`
    (`roles/stack/operator/approval-service/templates/exposure.yml.j2:22-48`).
-   The variable has no default, and the role stops while it is empty or not an
-   integer of at least 1 (`roles/stack/operator/approval-service/tasks/main.yml:59-67`).
-   The number is chosen at D12. The repository holds no rule for which client
+   The variable defaults to 20, and the role still stops while it is empty or
+   not an integer of at least 1 (`roles/stack/operator/approval-service/tasks/main.yml:69-76`).
+   The live check can change the number (cases 61 and 65 of the plan). The repository holds no rule for which client
    address the limit counts. Tracked in dmfdeploy/dmfdeploy#864.
