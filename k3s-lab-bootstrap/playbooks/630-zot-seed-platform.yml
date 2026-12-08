@@ -120,6 +120,8 @@
     - "{{ playbook_dir }}/../vars/service-hosts.yml"
     - "{{ playbook_dir }}/../vars/awx-ee.yml"
     - "{{ playbook_dir }}/../vars/dmf-promsd.yml"
+    - "{{ playbook_dir }}/../vars/dmf-approval.yml"
+    - "{{ playbook_dir }}/../vars/dmf-cms-release.yml"
   vars:
     # Canonical public source (ghcr.io/dmfdeploy/*). Override
     # `ghcr_namespace` in inventory for pre-publish testing against a
@@ -190,7 +192,8 @@
     #
     # Zot accepts OCI images only, so an override must name a dmf-cms release
     # published with OCI media types (0.42.0 or later).
-    dmf_cms_image_tag: "{{ cms_image_tag_override | default(lookup('pipe', 'git -C ' ~ playbook_dir ~ '/../../../dmf-cms show origin/main:VERSION') | trim) }}"
+    # Where a page name is set, the tag is the released console (vars/dmf-cms-release.yml).
+    dmf_cms_image_tag: "{{ cms_image_tag_override | default(dmf_cms_release_tag if (dmf_approval_page_name | default('') | length > 0) else (lookup('pipe', 'git -C ' ~ playbook_dir ~ '/../../../dmf-cms show origin/main:VERSION') | trim)) }}"
 
     # NMOS image/chart tags. These match awx-integration defaults; fallbacks
     # keep this play standalone-runnable without loading role defaults.
@@ -313,6 +316,12 @@
         source_digest: "{{ dmf_promsd_image_digest }}"
         all_platforms: true
         zot_repo: "{{ zot_registry_host }}/dmf-promsd"
+      - name: dmf-init-approval
+        # Copied whole by the pinned digest. Left out of zot_seed_images_index without a page name.
+        tag: "{{ dmf_approval_image_tag }}"
+        source_digest: "{{ dmf_approval_image_digest }}"
+        all_platforms: true
+        zot_repo: "{{ zot_registry_host }}/dmf-init-approval"
       - name: python
         # python:3.12-slim, arm64 single-manifest, DIGEST-PINNED. Base image for the
         # awx-autoscale helper (roles/stack/operator/awx-autoscale). docker.io source,
@@ -334,7 +343,7 @@
 
     # Entries mirrored whole vs. by single platform. all_platforms is only
     # ever set to true, so "defined" selects the whole-index entries.
-    zot_seed_images_index: "{{ zot_seed_images | selectattr('all_platforms', 'defined') | list }}"
+    zot_seed_images_index: "{{ zot_seed_images | rejectattr('name', 'in', [] if (dmf_approval_page_name | default('') | length > 0) else ['dmf-init-approval']) | selectattr('all_platforms', 'defined') | list }}"
     zot_seed_images_single: "{{ zot_seed_images | rejectattr('all_platforms', 'defined') | list }}"
 
     # OCI Helm charts to mirror from GHCR → Zot. Skopeo handles chart

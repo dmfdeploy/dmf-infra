@@ -210,10 +210,13 @@ class Objects(unittest.TestCase):
 
 
 class Unwired(unittest.TestCase):
-    def test_no_playbook_includes_the_role_and_the_capability_line_is_absent(self):
+    def test_exactly_one_playbook_includes_the_role_the_sandbox_imports_it_after_650_and_the_capability_line_is_present(self):
         files = list((ROOT / "playbooks").rglob("*.yml")) + list(ROOT.glob("*.yml"))
-        self.assertEqual([f.name for f in files if "approval-service" in f.read_text()], [])
-        self.assertNotIn("approval-page", (ROOT / "install-capabilities.txt").read_text())
+        self.assertEqual([f.name for f in files if "stack/operator/approval-service" in f.read_text()], ["655-approval-service.yml"])
+        sandbox = (ROOT / "bootstrap-sandbox-provision-post-seed.yml").read_text()
+        self.assertRegex(sandbox, r"playbooks/650-dmf-cms\.yml\n  tags: \[[^\]]*\]\n- import_playbook: playbooks/655-approval-service\.yml")
+        self.assertNotIn("655-approval-service", (ROOT / "bootstrap-provision-post-seed.yml").read_text())
+        self.assertIn("approval-page", (ROOT / "install-capabilities.txt").read_text())
 
 
 # Selectors. The workloads are the rendered Deployments of this role and the openbao role, plus named stand-ins.

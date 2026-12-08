@@ -1,0 +1,55 @@
+---
+# The stop texts are fixed. None prints a value from a pod, a log or the Secret.
+- name: Wait for the approval service to be ready
+  block:
+    - name: Wait for the Deployment
+      kubernetes.core.k8s_info:
+        kubeconfig: /etc/rancher/k3s/k3s.yaml
+        api_version: apps/v1
+        kind: Deployment
+        name: "{{ approval_service_name }}"
+        namespace: "{{ approval_service_namespace }}"
+      register: approval_service_deployment
+      until: approval_service_deployment.resources | length > 0 and approval_service_deployment.resources[0].status.readyReplicas | default(0) | int >= 1
+      retries: "{{ approval_service_ready_retries }}"
+      delay: "{{ approval_service_ready_delay }}"
+  rescue:
+    - name: Read the service's pods
+      kubernetes.core.k8s_info:
+        kubeconfig: /etc/rancher/k3s/k3s.yaml
+        kind: Pod
+        namespace: "{{ approval_service_namespace }}"
+        label_selectors:
+          - "app.kubernetes.io/name={{ approval_service_name }}"
+      register: approval_service_pods
+
+    - name: Read the service's log
+      kubernetes.core.k8s_log:
+        kubeconfig: /etc/rancher/k3s/k3s.yaml
+        namespace: "{{ approval_service_namespace }}"
+        name: "{{ approval_service_pods.resources[0].metadata.name }}"
+        container: "{{ approval_service_name }}"
+        previous: "{{ (approval_service_pods.resources[0].status.containerStatuses | default([]) | map(attribute='restartCount') | sum) > 0 }}"
+      register: approval_service_log
+      failed_when: false
+      no_log: true
+      when: approval_service_pods.resources | length > 0
+
+    - name: Name the cause
+      ansible.builtin.set_fact:
+        approval_service_cause: >-
+          {%- set states = approval_service_pods.resources | map(attribute='status.containerStatuses', default=[]) | flatten -%}
+          {%- if states | map(attribute='state.waiting.reason', default='') | select('in', ['ErrImagePull', 'ImagePullBackOff']) | list | length > 0 -%}pull
+          {%- elif states | map(attribute='lastState.terminated.reason', default='') | select('eq', 'OOMKilled') | list | length > 0 -%}memory
+          {%- elif approval_service_tls_refusal in (approval_service_log.log | default('')) -%}certificate
+          {%- else -%}other{%- endif -%}
+
+    - name: Stop with the cause
+      ansible.builtin.fail:
+        msg: >-
+          {{ {
+            'pull': "The approval service's image could not be pulled. Check that the cluster's registry holds dmf-init-approval: kubectl -n dmf-approval describe pod -l app.kubernetes.io/name=approval-service",
+            'memory': "The approval service ran out of memory and stopped. Its limit is approval_service_memory_limit. See: kubectl -n dmf-approval describe pod -l app.kubernetes.io/name=approval-service",
+            'certificate': "The approval service refused the page's certificate or key. Check the Secret dmf-approval-page-tls and its Certificate: kubectl -n dmf-approval get certificate dmf-approval-page",
+            'other': "The approval service did not get ready. Read its log: kubectl -n dmf-approval logs deploy/approval-service, with --previous after a restart"
+          }[approval_service_cause] }}

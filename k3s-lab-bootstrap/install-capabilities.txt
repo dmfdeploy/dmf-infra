@@ -9,3 +9,6 @@
 # openbao-seed-in-install: the install seeds OpenBao with its own initial
 # token. No separate seed step runs after the install.
 openbao-seed-in-install
+#
+# approval-page: the install deploys the approval page. launcher-signal.txt goes with it.
+approval-page

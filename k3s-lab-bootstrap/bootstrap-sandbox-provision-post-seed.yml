@@ -53,6 +53,8 @@
   tags: [layer6, application-ui, awx]
 - import_playbook: playbooks/650-dmf-cms.yml
   tags: [layer6, application-ui, dmf-console]
+- import_playbook: playbooks/655-approval-service.yml
+  tags: [layer6, application-ui, approval-service]
 
 # ── Vertical: Monitoring (profile-gated) ─────────────────────────────────────
 # dmf_monitoring_profile values (sandbox default = 'minimal' via
