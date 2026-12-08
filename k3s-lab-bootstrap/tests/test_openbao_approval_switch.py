@@ -180,10 +180,20 @@ class Readiness(unittest.TestCase):
         include = yaml.safe_load((ROLE / "tasks/main.yml").read_text())[-1]
         self.assertEqual((include["ansible.builtin.include_tasks"], include["when"]), ("ready.yml", "approval_service_replicas | int > 0"))
 
-    def test_the_wait_ends_when_one_replica_is_ready(self):
+    def test_the_wait_ends_when_the_applied_generation_is_updated_and_one_replica_is_ready(self):
         wait, _ = ready_tasks()
         until = wait[0]["until"]
-        for resources, expected in (([], False), ([{"status": {}}], False), ([{"status": {"readyReplicas": 0}}], False), ([{"status": {"readyReplicas": 1}}], True)):
+        done = {"metadata": {"generation": 3}, "spec": {"replicas": 1}, "status": {"observedGeneration": 3, "updatedReplicas": 1, "readyReplicas": 1}}
+
+        def deployment(**status):
+            return {**done, "status": {**done["status"], **status}}
+
+        cases = (([], False), ([{"metadata": {"generation": 3}, "spec": {"replicas": 1}, "status": {}}], False),
+                 ([deployment(readyReplicas=0)], False),
+                 ([deployment(observedGeneration=2)], False),  # the old pod is still ready, the new generation is not seen
+                 ([deployment(updatedReplicas=0)], False),  # seen, but no replica of the new template yet
+                 ([deployment()], True))
+        for resources, expected in cases:
             got = Templar(loader=LOADER, variables={"approval_service_deployment": {"resources": resources}}).template(trust_as_template("{{ " + until + " }}"))
             self.assertIs(got, expected, resources)
 
