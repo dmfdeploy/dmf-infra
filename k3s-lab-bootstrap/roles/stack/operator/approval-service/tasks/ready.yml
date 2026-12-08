@@ -10,7 +10,13 @@
         name: "{{ approval_service_name }}"
         namespace: "{{ approval_service_namespace }}"
       register: approval_service_deployment
-      until: approval_service_deployment.resources | length > 0 and approval_service_deployment.resources[0].status.readyReplicas | default(0) | int >= 1
+      # The controller has seen the applied generation and updated every wanted replica, so a pod of the old
+      # image or certificate cannot pass the wait. The strategy is Recreate, so a ready pod is then a new one.
+      until: >-
+        approval_service_deployment.resources | length > 0
+        and approval_service_deployment.resources[0].status.observedGeneration | default(0) | int >= approval_service_deployment.resources[0].metadata.generation | int
+        and approval_service_deployment.resources[0].status.updatedReplicas | default(0) | int >= approval_service_deployment.resources[0].spec.replicas | int
+        and approval_service_deployment.resources[0].status.readyReplicas | default(0) | int >= 1
       retries: "{{ approval_service_ready_retries }}"
       delay: "{{ approval_service_ready_delay }}"
   rescue:
