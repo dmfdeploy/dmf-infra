@@ -61,10 +61,10 @@ an integer of at least 1 (`roles/stack/operator/approval-service/tasks/main.yml:
 The service reads its certificate files once, at start
 (`approval/public_http.py:83-90`). Each time cert-manager writes a new
 certificate to the Secret `dmf-approval-page-tls`, the service needs a
-restart. The variable `cert_manager_approval_page_duration` sets the
-certificate's duration, 17520 hours by default
-(`roles/base/cert-manager/defaults/main.yml:128`). To restart the service, use
-one of these:
+restart. Nothing restarts it on its own. By default, renewal starts 30 days
+before the certificate ends (`cert_manager_local_ca_renew_before`,
+`roles/base/cert-manager/defaults/main.yml:114`). Restart the service after the
+new certificate is in the Secret and before the old one ends. Use one of these:
 
 - Run `kubectl -n dmf-approval rollout restart deploy/approval-service`.
 - Run the playbook that switches the service on again, after the new
