@@ -292,7 +292,7 @@ class ApprovalPageCertificateTest(unittest.TestCase):
         self.assertEqual(spec["duration"], "{{ cert_manager_approval_page_duration }}")
         self.assertEqual(spec["renewBefore"], "{{ cert_manager_local_ca_renew_before }}")
         defaults = yaml.safe_load((ROLE / "defaults" / "main.yml").read_text())
-        self.assertEqual(defaults["cert_manager_approval_page_duration"], "8760h")
+        self.assertEqual(defaults["cert_manager_approval_page_duration"], "17520h")
         self.assertEqual(defaults["cert_manager_approval_page_secret"], "dmf-approval-page-tls")
         self.assertEqual(defaults["cert_manager_approval_page_namespace"], "dmf-approval")
         self.assertTrue(any("Wait for the approval page" in t["name"] for t in tasks))

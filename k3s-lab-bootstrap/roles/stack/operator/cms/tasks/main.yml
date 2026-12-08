@@ -361,6 +361,15 @@
         - _cms_deployment.resources[0].status.readyReplicas | default(0) | int >= 1
       retries: "{{ cms_wait_retries }}"
       delay: "{{ cms_wait_delay }}"
+
+    # With the approval service on, the pod must run the tag that the chart was given.
+    - name: Assert the deployed console runs the effective image
+      ansible.builtin.assert:
+        that:
+          - _cms_deployment.resources | length == 1
+          - _cms_deployment.resources[0].spec.template.spec.containers[0].image == cms_image_repository ~ ':' ~ cms_image_tag
+        fail_msg: The deployed console does not run the image of cms_image_repository and cms_image_tag.
+      when: cms_approval_enabled | default(false) | bool
   always:
     - name: Release dmf-cms apply lock
       ansible.builtin.file:

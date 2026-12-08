@@ -3,8 +3,9 @@
 # LAN mode that name ends in .local, which the wildcard default certificate does
 # not cover. The name is the only DNS name on the certificate.
 #
-# cert-manager does not cap a leaf at the CA's expiry, so the duration is the
-# one set here. Renewal starts 30 days before it ends.
+# The duration equals the CA's lifetime. cert-manager does not cap a leaf at
+# the CA's expiry, so the duration is the one set here. Renewal starts 30 days
+# before it ends.
 
 - name: Create the approval page namespace
   kubernetes.core.k8s:

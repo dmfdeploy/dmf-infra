@@ -360,7 +360,7 @@ class Exposure(unittest.TestCase):
         check = "Refuse a missing connection limit"
         names = [t["name"] for t in role_tasks()]
         self.assertLess(names.index(check), names.index("Create the approval namespace"))
-        self.assertEqual(defaults(ROLE)["approval_service_page_connection_limit"], "")
+        self.assertEqual(defaults(ROLE)["approval_service_page_connection_limit"], 20)
         self.assertTrue(condition(check))
         for bad in ("", "many", "0", "-1", "1.5", 0, "5\n"):
             self.assertFalse(condition(check, approval_service_page_connection_limit=bad), repr(bad))
@@ -401,10 +401,10 @@ class Exposure(unittest.TestCase):
         self.assertFalse(condition(name_check, approval_service_page_name=name253 + "a"))
         self.assertFalse(condition(name_check, approval_service_page_name=name253[:-1] + ".b"))
 
-    def test_the_role_defaults_render_no_exposure_and_stop_the_role(self):
-        # Case 60: with the role's own defaults the page has no name and no port.
+    def test_the_role_defaults_give_the_port_and_no_name_and_an_empty_name_or_port_stops_the_role(self):
+        # Case 60: with the role's own defaults the page has the port 8443 and no name.
         raw = defaults(ROLE)
-        self.assertEqual(raw["approval_service_page_port"], "")
+        self.assertEqual(raw["approval_service_page_port"], 8443)
         self.assertEqual(fill(Templar(loader=LOADER, variables={}), raw["approval_service_page_name"]), "")
         self.assertEqual(fill(Templar(loader=LOADER, variables={"dmf_approval_page_name": "set.example.test"}), raw["approval_service_page_name"]), "set.example.test")
         self.assertFalse(condition("Refuse a missing or inexact page name", approval_service_page_name=""))
@@ -430,9 +430,11 @@ class Exposure(unittest.TestCase):
 
     def test_no_object_carries_a_proxy_header_a_certificate_or_any_bound_but_the_pages_limit(self):
         # Decisions 129, 130 and 137: nothing forwards an address, names a certificate or limits connections,
-        # except the one MiddlewareTCP with inFlightConn that the page's route names.
+        # except the one MiddlewareTCP with inFlightConn that the page's route names. The service's own
+        # Secret volume is the one place that names a Secret.
         docs_ = all_docs()
-        self.assertEqual(keys(docs_) & {"proxyProtocol", "forwardedHeaders", "secretName", "certResolver", "options", "domains",
+        self.assertEqual([d["metadata"]["name"] for d in docs_ if "secretName" in keys(d)], ["approval-service"])
+        self.assertEqual(keys(docs_) & {"proxyProtocol", "forwardedHeaders", "certResolver", "options", "domains",
                                         "store", "serversTransport", "ingressClassName", "trustedIPs", "insecure"}, set())
         self.assertEqual({d["kind"] for d in docs_} & {"Middleware", "TLSStore", "TLSOption", "ServersTransport", "ServersTransportTCP",
                                                          "Certificate", "Secret", "Ingress", "IngressRoute", "HelmChartConfig"}, set())

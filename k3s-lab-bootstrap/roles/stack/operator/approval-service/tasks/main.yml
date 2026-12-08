@@ -4,6 +4,16 @@
 # installer gets no Role: its administrator credential already mints a token and
 # port-forwards (G5, "The installer's mint and port-forward").
 
+# The launcher sends this signal when it can enroll an approval passkey. Any other value, or none,
+# stops the role before it writes anything.
+- name: Refuse an install that the launcher did not signal
+  ansible.builtin.assert:
+    that: dmf_launcher_signal | default('') == 'can-enroll'
+    fail_msg: >-
+      The launcher didn't send the signal that it can enroll an approval passkey, or the signal
+      couldn't be read. The install stopped before it deployed the approval page. Update the
+      launcher, then install again.
+
 - name: Read the OpenBao role's defaults for the record volume and the catalogue
   ansible.builtin.include_vars:
     file: "{{ role_path }}/../openbao/defaults/main.yml"
@@ -23,7 +33,7 @@
       - approval_service_internal_port | string is match('^[0-9]+$')
     fail_msg: >-
       approval_service_audit_owner_port and approval_service_internal_port must be
-      integers. The role has no default for either: the listeners come from D5 and D6.
+      integers.
 
 # The name goes into a route rule between backticks, so the check admits only an exact host
 # name: lowercase letters, digits, hyphens and dots. A wildcard, a port, a backtick, an
@@ -53,18 +63,16 @@
       - approval_service_page_port | int != approval_service_audit_owner_port | int
     fail_msg: >-
       approval_service_page_port must be an integer from 1 to 65535 that differs from
-      approval_service_internal_port and approval_service_audit_owner_port. The role has no
-      default for it: the plan gives the page's listener no port number.
+      approval_service_internal_port and approval_service_audit_owner_port.
 
-# The limit is per client address and has no default (see the variable's comment in defaults).
+# The limit is per client address (see the variable's comment in defaults).
 - name: Refuse a missing connection limit
   ansible.builtin.assert:
     that:
       - approval_service_page_connection_limit | string is match('^[0-9]+\Z')
       - approval_service_page_connection_limit | int >= 1
     fail_msg: >-
-      approval_service_page_connection_limit must be an integer of at least 1. The role has
-      no default for it: the number is chosen at D12.
+      approval_service_page_connection_limit must be an integer of at least 1.
 
 - name: Refuse a record volume without a node
   ansible.builtin.assert:
@@ -79,6 +87,52 @@
     fail_msg: >-
       approval_service_audit_owner_replicas must be 0 or 1. A second owner on the record
       volume would be a second writer.
+
+# The page's TLS and command settings become file paths and flags below. Each setting must be
+# a non-empty string, and each command a non-empty list.
+- name: Refuse an empty page TLS or command setting
+  ansible.builtin.assert:
+    that:
+      - approval_service_page_tls_secret is string and approval_service_page_tls_secret | trim | length > 0
+      - approval_service_page_tls_mount_path is string and approval_service_page_tls_mount_path | trim | length > 0
+      - approval_service_page_cert_file is string and approval_service_page_cert_file | trim | length > 0
+      - approval_service_page_key_file is string and approval_service_page_key_file | trim | length > 0
+      - approval_service_console_account is string and approval_service_console_account | trim | length > 0
+      - approval_service_command | type_debug == 'list' and approval_service_command | length > 0
+      - approval_service_owner_command | type_debug == 'list' and approval_service_owner_command | length > 0
+    fail_msg: >-
+      approval_service_page_tls_secret, approval_service_page_tls_mount_path,
+      approval_service_page_cert_file, approval_service_page_key_file and
+      approval_service_console_account must be non-empty strings, and approval_service_command and
+      approval_service_owner_command must be non-empty lists.
+
+# The read result holds the key, so it stays out of the log. The checks name the Secret and print
+# no value. The service reads its files once, at start. The hash of the certificate goes into the pod
+# template, so a run of this role after the certificate changes restarts the pod.
+- name: Read the page certificate's Secret
+  kubernetes.core.k8s_info:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    api_version: v1
+    kind: Secret
+    name: "{{ approval_service_page_tls_secret }}"
+    namespace: "{{ approval_service_namespace }}"
+  register: approval_service_page_tls
+  no_log: true
+
+- name: Refuse a page certificate Secret that is missing or lacks a file
+  ansible.builtin.assert:
+    that:
+      - approval_service_page_tls.resources | length == 1
+      - approval_service_page_cert_file in approval_service_page_tls.resources[0].data
+      - approval_service_page_key_file in approval_service_page_tls.resources[0].data
+    fail_msg: >-
+      The Secret named by approval_service_page_tls_secret is missing from the approval
+      namespace, or it lacks the files named by approval_service_page_cert_file and
+      approval_service_page_key_file. The cert-manager role issues the page's certificate.
+
+- name: Hash the page certificate
+  ansible.builtin.set_fact:
+    approval_service_page_tls_checksum: "{{ approval_service_page_tls.resources[0].data[approval_service_page_cert_file] | hash('sha256') }}"
 
 - name: Create the approval namespace
   kubernetes.core.k8s:
@@ -136,7 +190,7 @@
 
 # The page's Service, its route, the route's connection limit and the two policies of the
 # service's pods. The route asks the ingress controller to pass the stream through for the
-# page's name. Nothing mounts the page certificate's Secret (D12).
+# page's name. The service ends the page's TLS itself, from the Secret that the Deployment mounts.
 - name: Create the page's Service, route, limit and policies
   kubernetes.core.k8s:
     kubeconfig: /etc/rancher/k3s/k3s.yaml

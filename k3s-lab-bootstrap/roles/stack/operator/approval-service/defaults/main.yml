@@ -26,22 +26,27 @@ approval_service_installer_service_account: approval-installer
 approval_service_internal_service_name: approval-service-internal
 approval_service_token_review_cluster_role: approval-token-review
 
-# The ports of the audit owner and of the service's internal listener have no default. The
-# listeners come from D5 and D6, and the plan fixes no number. Set both to integers.
-approval_service_audit_owner_port: ""
-approval_service_internal_port: ""
+# The ports of the audit owner and of the service's internal listener. Both must be integers.
+approval_service_audit_owner_port: 8081
+approval_service_internal_port: 8080
 
-# The page. Its name and port have no default, and the role stops while either is empty. The
-# name is the exact host name that devices open, and the route asks for the stream of that
-# name only. The port is the one the service's page listener binds. The plan gives it no number.
+# The page. The name comes from the inventory and is empty without it, and the role stops
+# while it is empty. The name is the exact host name that devices open, and the route asks
+# for the stream of that name only. The port is the one the service's page listener binds.
 approval_service_page_name: "{{ dmf_approval_page_name | default('') }}"
-approval_service_page_port: ""
+approval_service_page_port: 8443
 
-# The most connections in flight from one client address to the page. The role has no default
-# and the docs name no number: it is chosen at D12, when the cases that show which address the
-# controller sees for a client (61 and 65) are run. The role stops while it is empty or not an
-# integer of at least 1.
-approval_service_page_connection_limit: ""
+# The most connections in flight from one client address to the page. The number is a starting
+# value that the live check can change. The role stops while it is empty or not an integer of
+# at least 1.
+approval_service_page_connection_limit: 20
+
+# The page's certificate. The Secret is the one cert-manager fills in the approval namespace.
+# The service reads the two files at start, from the mount path.
+approval_service_page_tls_secret: dmf-approval-page-tls
+approval_service_page_tls_mount_path: /page-tls
+approval_service_page_cert_file: tls.crt
+approval_service_page_key_file: tls.key
 
 # The objects that expose the page. The page's Service has one port, `page`. The route and
 # the policies name the approval namespace, and the policies select the service's pods.
@@ -55,6 +60,9 @@ approval_service_page_policy_name: approval-service-page-allow-from-ingress
 # app.kubernetes.io/name: dmf-cms.
 approval_service_console_namespace: "{{ cms_namespace | default('dmf-cms') }}"
 approval_service_console_pod_name: dmf-cms
+# The account the console's pod runs under, for the service's --console-username. The console
+# role sets no serviceAccountName, so the pod runs under the namespace's default account.
+approval_service_console_account: default
 
 # The ingress controller whose pods reach the page. The page policy matches the name label
 # and the namespace, and no instance label: the second controller (traefik-private) runs in
@@ -64,8 +72,9 @@ approval_service_ingress_namespace: "{{ cluster_ingress_service_namespace | defa
 approval_service_ingress_pod_name: traefik
 approval_service_ingress_entry_point: websecure
 
-# The service takes the image's own command until D6 gives it one. A non-empty list replaces it.
-approval_service_command: []
+# The commands of the two containers. The image's own command starts the audit owner.
+approval_service_command: [dmf-approval-service]
+approval_service_owner_command: [dmf-audit-owner]
 
 # The record volume of the approval executor is the one record volume. The audit owner
 # mounts it read-write, and the revoker keeps its read-only mount. This role reads the

@@ -72,6 +72,12 @@ cms_image_repository: "{{ dmf_registry_host_effective }}/dmf-cms"
 cms_image_tag: "{{ cms_image_tag_override | default(lookup('pipe', 'git -C ' ~ cms_chart_source_path ~ '/../.. show origin/main:VERSION') | trim) }}"
 cms_image_pull_policy: IfNotPresent
 
+# The approval service. The chart's approval.enabled follows cms_approval_enabled, which defaults to off.
+# The URL follows the approval role's names without loading that role's defaults, so an
+# inventory override of any of the three is followed.
+cms_approval_enabled: false
+cms_approval_service_url: "http://{{ approval_service_internal_service_name | default('approval-service-internal') }}.{{ approval_service_namespace | default('dmf-approval') }}.svc.cluster.local:{{ approval_service_internal_port | default(8080) }}"
+
 # Authentik API for passkey enrollment (self-service device enrollment).
 # Requires an API token stored in the runtime secret.
 cms_runtime_secret_authentik_token_key: authentikApiToken
