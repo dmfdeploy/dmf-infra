@@ -447,7 +447,7 @@ HOST_VARS = {"cert_manager_cluster_domain": APEX, "dmf_tls_mode": "local-ca",
 
 def _local_ca_names(overrides=None):
     """The dnsNames the cert-manager role resolves for the local-CA lane."""
-    variables = dict(HOST_VARS, **(overrides or {}))
+    variables = {k: v for k, v in dict(HOST_VARS, **(overrides or {})).items() if v is not None}
     defaults = yaml.safe_load((ROOT / "roles/base/cert-manager/defaults/main.yml").read_text())
     env = Environment()
     env.tests["match"] = lambda value, pattern: re.match(pattern, value) is not None
@@ -467,6 +467,10 @@ class OnlyTheApprovalServiceServesThePageName(unittest.TestCase):
         names = self._names()
         self.assertEqual([n for n in names if n.startswith("*")], [])
         self.assertNotIn(PAGE, names)
+
+    def test_sign_in_name_defaults_when_the_host_is_omitted(self):
+        names = self._names({"authentik_host": None})
+        self.assertIn("auth." + APEX, names)
 
     def test_resolved_names_hold_the_apex_and_the_console(self):
         names = self._names()

@@ -23,8 +23,9 @@ dmf_registry_cert_issuer_effective: "{{ (cert_manager_local_ca_issuer | default(
 # CoreDNS. The certificate lists each name and has no wildcard, so no route or
 # certificate other than the approval service's own can serve the approval page's name.
 dmf_service_base_domain: "{{ cert_manager_cluster_domain | default(dmf_sandbox_base_domain | default('')) }}"
+# The sign-in name below mirrors the default of the Authentik role.
 dmf_service_hosts_effective: >-
-  {{ [authentik_host | default(''),
+  {{ [authentik_host | default('auth.' ~ dmf_service_base_domain),
       forgejo_host | default(''),
       grafana_host | default(''),
       dmf_cms_host | default(''),
