@@ -25,7 +25,7 @@ dmf_registry_cert_issuer_effective: "{{ (cert_manager_local_ca_issuer | default(
 dmf_service_base_domain: "{{ cert_manager_cluster_domain | default(dmf_sandbox_base_domain | default('')) }}"
 # The sign-in name below mirrors the default of the Authentik role.
 dmf_service_hosts_effective: >-
-  {{ [authentik_host | default('auth.' ~ dmf_service_base_domain),
+  {{ [authentik_host | default('auth.' ~ (cert_manager_cluster_domain | default('dmf.example.com', true))),
       forgejo_host | default(''),
       grafana_host | default(''),
       dmf_cms_host | default(''),
