@@ -253,6 +253,9 @@
     - landing-page-redirect
 
 - name: Create landing page HTTPS IngressRoute
+  vars:
+    _local_ca: "{{ dmf_tls_mode | default('') == 'local-ca' }}"
+    _landing_paths: Path(`/`) || Path(`/index.html`) || PathPrefix(`/assets`)
   kubernetes.core.k8s:
     kubeconfig: /etc/rancher/k3s/k3s.yaml
     state: present
@@ -267,7 +270,7 @@
           - websecure
         tls: {}
         routes:
-          - match: Path(`/`) || Path(`/index.html`) || PathPrefix(`/assets`)
+          - match: "{{ ('Host(`' ~ dmf_service_base_domain ~ '`) && (' ~ _landing_paths ~ ')') if _local_ca else _landing_paths }}"
             kind: Rule
             priority: 1
             services:

@@ -37,46 +37,31 @@
     - "{{ playbook_dir }}/../vars/service-hosts.yml"
   vars:
     _local_ca: "{{ dmf_tls_mode | default('') == 'local-ca' }}"
-    # Names the platform certificate covers: the apex and one label under it.
+    # Names the platform certificate lists: the apex and each service name.
     _platform_cert_apex: "{{ cert_manager_cluster_domain | default('dmf.test') }}"
-    _platform_cert_names: >-
-      {{ cert_manager_local_ca_dns_names
-         | default([_platform_cert_apex, '*.' ~ _platform_cert_apex]) }}
-    _base_domain: "{{ cert_manager_cluster_domain | default(dmf_sandbox_base_domain | default('')) }}"
+    _platform_cert_names: "{{ cert_manager_local_ca_dns_names | default(dmf_service_hosts_effective) }}"
+    _base_domain: "{{ dmf_service_base_domain }}"
     _node_ip: "{{ k3s_node_ip | default(k3s_advertise_address | default(ansible_host)) }}"
     _ca_namespace: "{{ cert_manager_namespace | default('cert-manager') }}"
     _ca_secret: "{{ cert_manager_local_ca_secret | default('dmf-local-ca') }}"
-    # App hosts to map -> the node's internal address. Each is optional; absent
-    # ones are dropped.
-    _app_hosts: >-
-      {{ [authentik_host | default(''),
-          forgejo_host | default(''),
-          grafana_host | default(''),
-          dmf_cms_host | default(''),
-          dmf_console_host_effective,
-          netbox_host | default(''),
-          awx_host | default(''),
-          registry_host | default(''),
-          dmf_registry_host_effective,
-          _base_domain]
-         | reject('equalto', '') | unique | list }}
+    # App hosts to map -> the node's internal address.
+    _app_hosts: "{{ dmf_service_hosts_effective }}"
   tasks:
     # The console ingress has no certificate of its own, and the later plays
-    # verify its name. A name the platform certificate does not cover fails
-    # there with a certificate error, so refuse it here. The registry name is
-    # not checked: Zot requests its own certificate for it.
+    # verify its name. A name the platform certificate does not list fails
+    # there with a certificate error, and a name outside the apex is not
+    # supported, so refuse both here. The registry name is not checked: Zot
+    # requests its own certificate for it.
     - name: Assert the console name is covered by the platform certificate
       ansible.builtin.assert:
         that:
           - >-
             item in _platform_cert_names
-            or ('*.' ~ (item.split('.')[1:] | join('.'))) in _platform_cert_names
+            and (item == _platform_cert_apex or item.endswith('.' ~ _platform_cert_apex))
         fail_msg: >-
           {{ item }} is not covered by the platform certificate
-          ({{ _platform_cert_names | join(', ') }}). A wildcard covers one
-          label, so a nested or foreign name is not covered. Use a name under
-          {{ _platform_cert_apex }}, or add the name to
-          cert_manager_local_ca_dns_names.
+          ({{ _platform_cert_names | join(', ') }}). Use a name under
+          {{ _platform_cert_apex }}.
       loop:
         - "{{ dmf_console_host_effective }}"
       when: _local_ca | bool

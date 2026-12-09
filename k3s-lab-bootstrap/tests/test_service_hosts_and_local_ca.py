@@ -20,6 +20,7 @@ The names come from one file, `vars/service-hosts.yml`. This test checks that:
 * path-mode exposure refuses an https base URL whose host is an IP address.
 """
 
+import ast
 import json
 import os
 import re
@@ -39,9 +40,10 @@ LOCAL_CA = ROOT / "playbooks" / "321-local-ca-trust.yml"
 
 # Files that must load vars/service-hosts.yml, and the variable each one uses.
 CONSUMERS = {
-    "playbooks/321-local-ca-trust.yml": ["dmf_registry_host_effective", "dmf_console_host_effective"],
+    "playbooks/321-local-ca-trust.yml": ["dmf_service_hosts_effective", "dmf_console_host_effective"],
     "playbooks/630-zot-seed-platform.yml": ["dmf_registry_host_effective"],
     "playbooks/699-cms-smoke-test.yml": ["dmf_console_host_effective"],
+    "playbooks/320-cert-manager.yml": [],
     "playbooks/650-dmf-cms.yml": [],
     "playbooks/331-registry-zot.yml": [],
     "playbooks/vertical-security/191-zot-oidc.yml": [],
@@ -264,7 +266,7 @@ class PlatformCertificateCoverage(unittest.TestCase):
         variables = {
             "_local_ca": local_ca,
             "_platform_cert_apex": apex,
-            "_platform_cert_names": names or [apex, "*." + apex],
+            "_platform_cert_names": names or [apex, console, registry],
             "dmf_console_host_effective": console,
             "dmf_registry_host_effective": registry,
         }
@@ -282,10 +284,10 @@ class PlatformCertificateCoverage(unittest.TestCase):
         r = self._run("lab.test", "registry.lab.test")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_nested_console_name_fails(self):
+    def test_nested_console_name_passes(self):
+        # The certificate lists the name itself, so one label is not a limit.
         r = self._run("a.b.lab.test", "registry.lab.test")
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("a.b.lab.test is not covered", r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_foreign_console_name_fails(self):
         r = self._run("ui.other.test", "registry.lab.test")
@@ -298,10 +300,11 @@ class PlatformCertificateCoverage(unittest.TestCase):
             r = self._run("console.lab.test", registry)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
-    def test_a_name_added_to_the_certificate_passes(self):
+    def test_a_name_outside_the_apex_fails_even_when_listed(self):
         r = self._run("ui.other.test", "registry.lab.test",
-                      names=["lab.test", "*.lab.test", "ui.other.test"])
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                      names=["lab.test", "ui.other.test"])
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("ui.other.test is not covered", r.stdout + r.stderr)
 
     def test_other_lanes_skip_the_check(self):
         r = self._run("ui.other.test", "reg.other.test", local_ca=False)
@@ -310,7 +313,7 @@ class PlatformCertificateCoverage(unittest.TestCase):
     def test_the_play_defines_the_names_it_checks(self):
         play = yaml.safe_load(LOCAL_CA.read_text())[0]
         self.assertIn("_platform_cert_names", play["vars"])
-        self.assertIn("cert_manager_local_ca_dns_names", play["vars"]["_platform_cert_names"])
+        self.assertIn("dmf_service_hosts_effective", play["vars"]["_platform_cert_names"])
 
 
 class ConsoleImageRegistry(unittest.TestCase):
@@ -431,6 +434,92 @@ class LocalCaAssertion(unittest.TestCase):
     def test_other_lanes_skip_the_check(self):
         r = self._run({"resources": []}, local_ca=False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+APEX = "lab.test"
+PAGE = "approve.lab.test"
+HOST_VARS = {"cert_manager_cluster_domain": APEX, "dmf_tls_mode": "local-ca",
+             "authentik_host": "auth.lab.test", "forgejo_host": "git.lab.test",
+             "grafana_host": "grafana.lab.test", "netbox_host": "netbox.lab.test",
+             "awx_host": "awx.lab.test", "registry_host": "registry.lab.test",
+             "dmf_approval_page_name": PAGE}
+
+
+def _local_ca_names(overrides=None):
+    """The dnsNames the cert-manager role resolves for the local-CA lane."""
+    variables = dict(HOST_VARS, **(overrides or {}))
+    defaults = yaml.safe_load((ROOT / "roles/base/cert-manager/defaults/main.yml").read_text())
+    env = Environment()
+    env.tests["match"] = lambda value, pattern: re.match(pattern, value) is not None
+    hosts = _render(variables)
+    hosts = {k: ast.literal_eval(v) if v.startswith("[") else v for k, v in hosts.items()}
+    return env.from_string(defaults["cert_manager_local_ca_dns_names"]).render(
+        **variables, **hosts)
+
+
+class OnlyTheApprovalServiceServesThePageName(unittest.TestCase):
+    """No certificate and no route other than the approval service's covers the page name."""
+
+    def _names(self, overrides=None):
+        return ast.literal_eval(_local_ca_names(overrides))
+
+    def test_resolved_names_hold_no_wildcard_and_no_page_name(self):
+        names = self._names()
+        self.assertEqual([n for n in names if n.startswith("*")], [])
+        self.assertNotIn(PAGE, names)
+
+    def test_resolved_names_hold_the_apex_and_the_console(self):
+        names = self._names()
+        self.assertIn(APEX, names)
+        self.assertIn("console." + APEX, names)
+
+    def _assert(self, names, page=PAGE):
+        task = _task(ROOT / "roles/base/cert-manager/tasks/main.yml",
+                     "Assert the default certificate names no wildcard and not the approval page")
+        return _run_task(task, {"cert_manager_local_ca_enabled": True,
+                                "cert_manager_local_ca_dns_names": names,
+                                "cert_manager_approval_page_name": page})
+
+    def test_assert_passes_for_explicit_names(self):
+        r = self._assert([APEX, "console." + APEX])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_assert_refuses_a_wildcard(self):
+        r = self._assert([APEX, "*." + APEX])
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_assert_refuses_the_page_name(self):
+        r = self._assert([APEX, PAGE])
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_assert_allows_any_name_when_no_page_is_set(self):
+        r = self._assert([APEX, PAGE], page="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class LandingRouteMatch(unittest.TestCase):
+    """The landing route is bound to the apex in the local-CA lane only."""
+
+    def _match(self, variables):
+        task = _task(ROOT / "roles/stack/operator/landing-page/tasks/main.yml",
+                     "Create landing page HTTPS IngressRoute")
+        env = Environment()
+        hosts = _render(variables)
+        scope = dict(variables, dmf_service_base_domain=hosts["dmf_service_base_domain"])
+        for name, template in task["vars"].items():
+            value = env.from_string(template).render(**scope)
+            scope[name] = {"True": True, "False": False}.get(value, value)
+        route = task["kubernetes.core.k8s"]["definition"]["spec"]["routes"][0]
+        return env.from_string(route["match"]).render(**scope)
+
+    def test_local_ca_lane_binds_the_apex(self):
+        match = self._match({"cert_manager_cluster_domain": APEX, "dmf_tls_mode": "local-ca"})
+        self.assertEqual(match, "Host(`lab.test`) && (Path(`/`) || Path(`/index.html`) || PathPrefix(`/assets`))")
+
+    def test_path_mode_with_a_cert_domain_is_unchanged(self):
+        match = self._match({"cert_manager_cluster_domain": APEX, "dmf_tls_mode": "path",
+                             "external_base_url": "https://203.0.113.9"})
+        self.assertEqual(match, "Path(`/`) || Path(`/index.html`) || PathPrefix(`/assets`)")
 
 
 if __name__ == "__main__":
