@@ -472,6 +472,13 @@ class OnlyTheApprovalServiceServesThePageName(unittest.TestCase):
         names = self._names({"authentik_host": None})
         self.assertIn("auth." + APEX, names)
 
+    def test_sign_in_name_follows_the_role_default_without_a_cluster_domain(self):
+        absent = self._names({"authentik_host": None, "cert_manager_cluster_domain": None})
+        empty = self._names({"authentik_host": None, "cert_manager_cluster_domain": "",
+                             "dmf_sandbox_base_domain": "sandbox.test"})
+        self.assertIn("auth.dmf.example.com", absent)
+        self.assertIn("auth.dmf.example.com", empty)
+
     def test_resolved_names_hold_the_apex_and_the_console(self):
         names = self._names()
         self.assertIn(APEX, names)
