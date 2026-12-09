@@ -252,6 +252,14 @@
     - landing-page
     - landing-page-redirect
 
+- name: Assert the apex is known before the landing route binds to it (local-CA lane)
+  ansible.builtin.assert:
+    that: dmf_service_base_domain | length > 0
+    fail_msg: >-
+      The landing route in the local-CA lane matches the apex host, and the
+      apex is empty. Set cert_manager_cluster_domain.
+  when: dmf_tls_mode | default('') == 'local-ca'
+
 - name: Create landing page HTTPS IngressRoute
   vars:
     _local_ca: "{{ dmf_tls_mode | default('') == 'local-ca' }}"
