@@ -18,3 +18,20 @@ dmf_external_base_url_is_https_ip: "{{ dmf_external_base_url_effective is match(
 # its certificates come from the local CA issuer that cert-manager creates.
 # The lane test is the one 321 uses.
 dmf_registry_cert_issuer_effective: "{{ (cert_manager_local_ca_issuer | default('dmf-local-ca')) if (dmf_tls_mode | default('') == 'local-ca') else (cert_manager_cluster_issuer | default('letsencrypt-http')) }}"
+
+# The names the local-CA platform certificate carries, and the names 321 maps in
+# CoreDNS. The certificate lists each name and has no wildcard, so no route or
+# certificate other than the approval service's own can serve the approval page's name.
+dmf_service_base_domain: "{{ cert_manager_cluster_domain | default(dmf_sandbox_base_domain | default('')) }}"
+dmf_service_hosts_effective: >-
+  {{ [authentik_host | default(''),
+      forgejo_host | default(''),
+      grafana_host | default(''),
+      dmf_cms_host | default(''),
+      dmf_console_host_effective,
+      netbox_host | default(''),
+      awx_host | default(''),
+      registry_host | default(''),
+      dmf_registry_host_effective,
+      dmf_service_base_domain]
+     | reject('equalto', '') | unique | list }}

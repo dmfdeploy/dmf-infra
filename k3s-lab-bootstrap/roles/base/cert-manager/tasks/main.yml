@@ -394,6 +394,16 @@
           secretName: "{{ cert_manager_local_ca_secret }}"
   when: cert_manager_local_ca_enabled | bool
 
+- name: Assert the default certificate names no wildcard and not the approval page
+  ansible.builtin.assert:
+    that:
+      - cert_manager_local_ca_dns_names | select('match', '^[*]') | list | length == 0
+      - cert_manager_approval_page_name == '' or cert_manager_approval_page_name not in cert_manager_local_ca_dns_names
+    fail_msg: >-
+      The default certificate must list each name and no wildcard, and must not
+      carry the approval page's name ({{ cert_manager_local_ca_dns_names | join(', ') }}).
+  when: cert_manager_local_ca_enabled | bool
+
 - name: Create cluster default Certificate from local CA (local-CA lane)
   kubernetes.core.k8s:
     kubeconfig: /etc/rancher/k3s/k3s.yaml
