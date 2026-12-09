@@ -473,12 +473,13 @@ class OnlyTheApprovalServiceServesThePageName(unittest.TestCase):
         self.assertIn(APEX, names)
         self.assertIn("console." + APEX, names)
 
-    def _assert(self, names, page=PAGE):
+    def _assert(self, names, page=PAGE, alias=None):
         task = _task(ROOT / "roles/base/cert-manager/tasks/main.yml",
                      "Assert the default certificate names no wildcard and not the approval page")
         return _run_task(task, {"cert_manager_local_ca_enabled": True,
                                 "cert_manager_local_ca_dns_names": names,
-                                "cert_manager_approval_page_name": page})
+                                "dmf_approval_page_name": page,
+                                "cert_manager_approval_page_name": page if alias is None else alias})
 
     def test_assert_passes_for_explicit_names(self):
         r = self._assert([APEX, "console." + APEX])
@@ -492,8 +493,41 @@ class OnlyTheApprovalServiceServesThePageName(unittest.TestCase):
         r = self._assert([APEX, PAGE])
         self.assertNotEqual(r.returncode, 0)
 
+    def test_assert_refuses_the_page_name_in_upper_case(self):
+        r = self._assert([APEX, PAGE.upper()])
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_assert_reads_the_page_name_not_its_alias(self):
+        r = self._assert([APEX, PAGE], alias="")
+        self.assertNotEqual(r.returncode, 0)
+
     def test_assert_allows_any_name_when_no_page_is_set(self):
         r = self._assert([APEX, PAGE], page="")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+
+class LandingApexAssertion(unittest.TestCase):
+    """The local-CA landing route never renders an empty Host."""
+
+    def _run(self, variables):
+        task = _task(ROOT / "roles/stack/operator/landing-page/tasks/main.yml",
+                     "Assert the apex is known before the landing route binds to it (local-CA lane)")
+        return _run_task(task, variables, with_hosts_file=True)
+
+    def test_missing_domain_is_refused_in_the_local_ca_lane(self):
+        r = self._run({"dmf_tls_mode": "local-ca"})
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_empty_domain_is_refused_in_the_local_ca_lane(self):
+        r = self._run({"dmf_tls_mode": "local-ca", "cert_manager_cluster_domain": ""})
+        self.assertNotEqual(r.returncode, 0)
+
+    def test_a_domain_passes(self):
+        r = self._run({"dmf_tls_mode": "local-ca", "cert_manager_cluster_domain": APEX})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_path_mode_is_untouched(self):
+        r = self._run({"dmf_tls_mode": "path"})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 

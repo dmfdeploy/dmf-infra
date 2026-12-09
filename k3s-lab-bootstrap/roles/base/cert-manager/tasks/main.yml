@@ -398,7 +398,9 @@
   ansible.builtin.assert:
     that:
       - cert_manager_local_ca_dns_names | select('match', '^[*]') | list | length == 0
-      - cert_manager_approval_page_name == '' or cert_manager_approval_page_name not in cert_manager_local_ca_dns_names
+      - >-
+        (dmf_approval_page_name | default('') | lower) == ''
+        or (dmf_approval_page_name | lower) not in (cert_manager_local_ca_dns_names | map('lower') | list)
     fail_msg: >-
       The default certificate must list each name and no wildcard, and must not
       carry the approval page's name ({{ cert_manager_local_ca_dns_names | join(', ') }}).
