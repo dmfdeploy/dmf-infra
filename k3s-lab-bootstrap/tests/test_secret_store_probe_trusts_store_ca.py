@@ -55,13 +55,10 @@ class SecretStoreProbeTrustsStoreCa(unittest.TestCase):
         self.target = next(t for t in targets if t["name"] == "secret-store-health")
         self.module = self.values["config"]["modules"][self.target["module"]]
 
-    def test_module_names_a_ca_file(self):
-        ca_file = self.module["http"].get("tls_config", {}).get("ca_file")
-        self.assertTrue(ca_file, "the module the store probe uses names no ca_file")
-        self.assertFalse(self.module["http"].get("tls_config", {}).get("insecure_skip_verify"))
-
     def test_ca_file_is_the_mounted_store_ca(self):
-        ca_file = self.module["http"]["tls_config"]["ca_file"]
+        tls = self.module["http"]["tls_config"]
+        ca_file = tls["ca_file"]
+        self.assertFalse(tls.get("insecure_skip_verify"))
         mounts = self.values["extraConfigmapMounts"]
         self.assertEqual([m["mountPath"] for m in mounts], [str(pathlib.PurePosixPath(ca_file).parent)])
         self.assertEqual(mounts[0]["configMap"], self.defaults["blackbox_store_ca_configmap"])
