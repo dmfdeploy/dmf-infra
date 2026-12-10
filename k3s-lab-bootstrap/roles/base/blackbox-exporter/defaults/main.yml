@@ -49,8 +49,8 @@ blackbox_modules:
       preferred_ip_protocol: ip4
       tls_config:
         insecure_skip_verify: true
-  # Verifies the certificate. Uses the system roots; on the local-CA lane the
-  # values template adds the local CA file (blackbox_local_ca_*).
+  # Verifies the certificate against the secret store's own CA (blackbox_store_ca_*).
+  # The store's CA does not depend on the TLS mode of the site, so every lane uses it.
   http_2xx_verified:
     prober: http
     timeout: 5s
@@ -58,6 +58,8 @@ blackbox_modules:
       valid_status_codes: []
       method: GET
       preferred_ip_protocol: ip4
+      tls_config:
+        ca_file: "{{ blackbox_store_ca_mount_path }}"
   tcp_connect:
     prober: tcp
     timeout: 5s
@@ -73,12 +75,12 @@ blackbox_modules:
 # broadening. Set false on envs that strip the icmp lanes.
 blackbox_allow_icmp: true
 
-# Local-CA lane: mount the local CA that the grafana role publishes as a ConfigMap
-# in this namespace (playbook 120 runs before 150). Other lanes verify with the
-# system roots.
-blackbox_local_ca_enabled: "{{ dmf_tls_mode | default('') == 'local-ca' }}"
-blackbox_local_ca_configmap: dmf-local-ca
-blackbox_local_ca_mount_path: /etc/ssl/certs/dmf-local-ca.crt
+# The secret store's CA certificate (the public part only), published as a ConfigMap
+# in this namespace and mounted in the exporter. The role reads it from the CA's own
+# Secret, as the external secrets role does, and stops when the CA does not exist yet:
+# playbook 320 creates it and runs before 150.
+blackbox_store_ca_configmap: openbao-ca
+blackbox_store_ca_mount_path: /etc/ssl/openbao-ca/ca.crt
 
 # Sandbox-sized resources — blackbox is lightweight (dispatches probes,
 # no TSDB or heavy state). Sized above alertmanager (20m/64Mi) since it

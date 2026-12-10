@@ -3,17 +3,14 @@ fullnameOverride: {{ blackbox_fullname_override }}
 
 config:
   modules:
-{% set _ca_module = {'http_2xx_verified': {'http': {'tls_config': {'ca_file': blackbox_local_ca_mount_path}}}} %}
-{{ (blackbox_modules | combine(_ca_module, recursive=True) if blackbox_local_ca_enabled | bool else blackbox_modules) | to_nice_yaml(indent=4) | indent(4, true) }}
-{% if blackbox_local_ca_enabled | bool %}
+{{ blackbox_modules | to_nice_yaml(indent=4) | indent(4, true) }}
 
 extraConfigmapMounts:
-  - name: dmf-local-ca
-    mountPath: {{ blackbox_local_ca_mount_path }}
+  - name: openbao-ca
+    mountPath: {{ blackbox_store_ca_mount_path }}
     subPath: ca.crt
-    configMap: {{ blackbox_local_ca_configmap }}
+    configMap: {{ blackbox_store_ca_configmap }}
     readOnly: true
-{% endif %}
 
 resources:
 {{ blackbox_resources | to_nice_yaml(indent=2) | indent(2, true) }}

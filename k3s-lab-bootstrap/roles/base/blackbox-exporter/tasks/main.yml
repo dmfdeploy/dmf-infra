@@ -9,6 +9,28 @@
       metadata:
         name: "{{ blackbox_namespace }}"
 
+# The secret store has its own CA, independent of the TLS mode of the site. This
+# stops with the instruction to run 320-cert-manager.yml when the CA does not exist.
+- name: Read the secret store CA certificate
+  ansible.builtin.include_role:
+    name: base/cert-manager
+    tasks_from: openbao-ca-bundle.yml
+  vars:
+    cert_manager_openbao_namespace: "{{ openbao_namespace | default('openbao') }}"
+
+- name: Publish the secret store CA certificate for the exporter
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: "{{ blackbox_store_ca_configmap }}"
+        namespace: "{{ blackbox_namespace }}"
+      data:
+        ca.crt: "{{ cert_manager_openbao_ca_bundle_pem }}"
+
 - name: Add prometheus-community Helm repository
   kubernetes.core.helm_repository:
     name: prometheus-community
