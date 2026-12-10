@@ -241,6 +241,7 @@ def pods():
     return found + [(OWNER_NS, {NAME: openbao["network_policies_openbao_service_name"]}),  # the OpenBao pods
                     (OWNER_NS, {NAME: openbao["network_policies_openbao_allow_executor_pod_label"]}),  # the executor, not yet deployed
                     ("external-secrets", {NAME: "external-secrets"}),
+                    ("monitoring", {NAME: "prometheus-blackbox-exporter"}),  # the health probe; the chart sets this label
                     (APPROVAL_NS, {NAME: "bystander"}),  # someone else's workload in the approval namespace
                     ("elsewhere", {NAME: "approval-service"}),  # the service's label in another namespace
                     (CONSOLE_NS, {NAME: "dmf-cms"}),  # the console
@@ -279,6 +280,7 @@ EXPECTED = {  # policy: (pods it selects, pods each peer selects)
     "openbao-allow-from-eso-and-peers": ([OPENBAO_POD], [[OPENBAO_POD], [("external-secrets", "external-secrets")]]),
     "openbao-allow-from-approval-executor": ([OPENBAO_POD], [[EXECUTOR]]),
     "openbao-allow-from-token-revoker": ([OPENBAO_POD], [[REVOKER]]),
+    "openbao-allow-from-health-probe": ([OPENBAO_POD], [[("monitoring", "prometheus-blackbox-exporter")]]),
     "approval-executor-allow-cluster-internal": ([EXECUTOR], "every pod"),  # its peer is every namespace, by design
     OWN_POLICY: ([(OWNER_NS, "approval-audit-owner")], [[(APPROVAL_NS, "approval-service")]]),
     "approval-service-allow-from-console": ([SERVICE_POD], [[(CONSOLE_NS, "dmf-cms")]]),  # not the bystander of the console's namespace

@@ -238,6 +238,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_prometheus_scrape_configs.py' -v
       - name: the Nodes dashboard selects targets by the label the scrape config sets
         run: python3 -m unittest discover -s tests -p 'test_grafana_nodes_dashboard.py' -v
+      - name: the sealed-store probe verifies the store's own CA
+        run: python3 -m unittest discover -s tests -p 'test_secret_store_probe_trusts_store_ca.py' -v
       - name: ansible syntax-check
         run: |
           shopt -s nullglob
