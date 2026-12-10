@@ -215,6 +215,7 @@ groups:
             The health endpoint of the secret store answers that it is sealed.
             Running services keep working. Upgrades, playbook reruns and password
             changes wait until it is unlocked.
+          runbook_url: "{{ prometheus_alert_runbook_base }}#secret-store-sealed"
       - alert: SecretStoreUnreachable
         expr: >-
           probe_success{probe_name="secret-store-health"} == 0
@@ -227,6 +228,7 @@ groups:
           summary: The secret store does not answer
           description: >-
             The probe of the secret store health endpoint fails without a sealed answer.
+          runbook_url: "{{ prometheus_alert_runbook_base }}#secret-store-sealed"
   - name: dmf-watchdog
     rules:
       # Dead-man's switch: fires constantly. Two independent consumers, which
