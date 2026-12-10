@@ -10,6 +10,7 @@ the module's `ca_file` is a file that the exporter mounts, the mount comes from
 the ConfigMap that the role publishes, and the role fills that ConfigMap from the
 store CA's own Secret and not from the site's CA.
 """
+import ast
 import pathlib
 import unittest
 
@@ -62,9 +63,20 @@ class SecretStoreProbeTrustsStoreCa(unittest.TestCase):
     def test_ca_file_is_the_mounted_store_ca(self):
         ca_file = self.module["http"]["tls_config"]["ca_file"]
         mounts = self.values["extraConfigmapMounts"]
-        self.assertEqual([m["mountPath"] for m in mounts], [ca_file])
+        self.assertEqual([m["mountPath"] for m in mounts], [str(pathlib.PurePosixPath(ca_file).parent)])
         self.assertEqual(mounts[0]["configMap"], self.defaults["blackbox_store_ca_configmap"])
-        self.assertEqual(mounts[0]["subPath"], "ca.crt")
+        # A subPath mount never follows a change of the ConfigMap.
+        self.assertNotIn("subPath", mounts[0])
+
+    def test_probe_targets_follow_the_replica_count(self):
+        env = jinja2.Environment(undefined=jinja2.StrictUndefined)
+        raw = yaml.safe_load(PROMETHEUS_DEFAULTS.read_text())["prometheus_secret_store_probe_targets"]
+        path = ":8200/v1/sys/health?standbyok=true"
+        def targets(**extra):
+            return ast.literal_eval(env.from_string(raw).render(**extra))
+        self.assertEqual(targets(), ["https://openbao.openbao.svc.cluster.local" + path])
+        self.assertEqual(targets(openbao_replicas=3), [
+            f"https://openbao-{i}.openbao-internal.openbao.svc.cluster.local" + path for i in range(3)])
 
     def test_mount_does_not_depend_on_the_site_tls_mode(self):
         # No lane switch: the same mount renders whatever the TLS mode is.

@@ -175,6 +175,22 @@ prometheus_alert_awx_cr_divergence_runbook_url: "https://github.com/dmfdeploy/dm
 # 195-are-we-ok-verify.yml) and the verdict expression in
 # roles/base/grafana/files/dmf-are-we-ok.json — change all three together.
 prometheus_static_probe_interval: 60s
+# Targets of the secret-store-health lane. A single server probes the Service. With
+# more than one replica a sealed pod leaves the Service (the readiness probe checks
+# the health endpoint), so each pod is probed by its own name on the headless
+# Service, which keeps unready pods. One alert per pod follows from the instance label.
+prometheus_secret_store_probe_targets: >-
+  {%- set n = openbao_replicas | default(1) | int -%}
+  {%- set ns = openbao_namespace | default('openbao') -%}
+  {%- set path = ':8200/v1/sys/health?standbyok=true' -%}
+  {%- set out = [] -%}
+  {%- set headless = openbao_headless_service_name | default('openbao-internal') -%}
+  {%- for i in range(n) if n > 1 -%}
+  {%- set _ = out.append('https://openbao-' ~ i ~ '.' ~ headless ~ '.' ~ ns ~ '.svc.cluster.local' ~ path) -%}
+  {%- else -%}
+  {%- set _ = out.append('https://openbao.' ~ ns ~ '.svc.cluster.local' ~ path) -%}
+  {%- endfor -%}
+  {{ out }}
 prometheus_static_probe_targets:
   - name: internet-cloudflare
     lane: internet
@@ -215,4 +231,4 @@ prometheus_static_probe_targets:
   - name: secret-store-health
     lane: secret-store
     module: http_2xx_verified
-    target: "https://openbao.openbao.svc.cluster.local:8200/v1/sys/health?standbyok=true"
+    target: "{{ prometheus_secret_store_probe_targets }}"

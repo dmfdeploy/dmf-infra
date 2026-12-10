@@ -219,7 +219,7 @@ groups:
       - alert: SecretStoreUnreachable
         expr: >-
           probe_success{probe_name="secret-store-health"} == 0
-          unless on() (probe_http_status_code{probe_name="secret-store-health"} == 503)
+          unless on(instance) (probe_http_status_code{probe_name="secret-store-health"} == 503)
         for: 5m
         labels:
           severity: warning

@@ -59,7 +59,7 @@ blackbox_modules:
       method: GET
       preferred_ip_protocol: ip4
       tls_config:
-        ca_file: "{{ blackbox_store_ca_mount_path }}"
+        ca_file: "{{ blackbox_store_ca_mount_dir }}/ca.crt"
   tcp_connect:
     prober: tcp
     timeout: 5s
@@ -78,9 +78,10 @@ blackbox_allow_icmp: true
 # The secret store's CA certificate (the public part only), published as a ConfigMap
 # in this namespace and mounted in the exporter. The role reads it from the CA's own
 # Secret, as the external secrets role does, and stops when the CA does not exist yet:
-# playbook 320 creates it and runs before 150.
+# playbook 320 creates it and runs before 150. The ConfigMap is mounted as a directory
+# (no subPath), so the mounted file follows the ConfigMap.
 blackbox_store_ca_configmap: openbao-ca
-blackbox_store_ca_mount_path: /etc/ssl/openbao-ca/ca.crt
+blackbox_store_ca_mount_dir: /etc/ssl/openbao-ca
 
 # Sandbox-sized resources — blackbox is lightweight (dispatches probes,
 # no TSDB or heavy state). Sized above alertmanager (20m/64Mi) since it
