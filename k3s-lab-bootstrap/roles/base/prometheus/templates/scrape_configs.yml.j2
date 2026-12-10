@@ -382,7 +382,9 @@
         static_configs:
 {% for t in _static_probe_targets %}
         - targets:
-          - {{ t.target | to_json }}
+{% for addr in ([t.target] if t.target is string else t.target) %}
+          - {{ addr | to_json }}
+{% endfor %}
           labels:
             module: {{ t.module | to_json }}
             lane: {{ t.lane | to_json }}

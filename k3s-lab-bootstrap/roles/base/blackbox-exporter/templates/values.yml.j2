@@ -7,8 +7,7 @@ config:
 
 extraConfigmapMounts:
   - name: openbao-ca
-    mountPath: {{ blackbox_store_ca_mount_path }}
-    subPath: ca.crt
+    mountPath: {{ blackbox_store_ca_mount_dir }}
     configMap: {{ blackbox_store_ca_configmap }}
     readOnly: true
 
