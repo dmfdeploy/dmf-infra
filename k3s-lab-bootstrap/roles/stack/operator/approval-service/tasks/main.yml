@@ -172,15 +172,6 @@
     openbao_catalogue_configmap_name: "{{ approval_service_catalogue_name_resolved }}"
     openbao_setup_requests_namespace: "{{ approval_service_namespace }}"
 
-- name: Create the audit owner and the service
-  kubernetes.core.k8s:
-    kubeconfig: /etc/rancher/k3s/k3s.yaml
-    state: present
-    definition: "{{ lookup('template', item) | from_yaml }}"
-  loop:
-    - deployment-audit-owner.yml.j2
-    - deployment-service.yml.j2
-
 # Both Services have no endpoints while no pod runs.
 - name: Create the Services and the network policy
   kubernetes.core.k8s:
@@ -196,6 +187,15 @@
     kubeconfig: /etc/rancher/k3s/k3s.yaml
     state: present
     definition: "{{ lookup('template', 'exposure.yml.j2') | from_yaml_all | list }}"
+
+- name: Create the audit owner and the service
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition: "{{ lookup('template', item) | from_yaml }}"
+  loop:
+    - deployment-audit-owner.yml.j2
+    - deployment-service.yml.j2
 
 - name: Wait for the approval service
   ansible.builtin.include_tasks: ready.yml

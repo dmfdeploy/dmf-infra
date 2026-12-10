@@ -167,6 +167,13 @@ class Objects(unittest.TestCase):
         for d in services:
             self.assertEqual(set(d["spec"]) - {"type", "selector", "ports"}, set(), d["metadata"]["name"])
 
+    def test_the_pods_are_created_after_both_policy_tasks(self):
+        names = [t["name"] for t in role_tasks()]
+        pods = names.index("Create the audit owner and the service")
+        for template in ("network.yml.j2", "exposure.yml.j2"):
+            policy = next(i for i, t in enumerate(role_tasks()) if template in str(t))
+            self.assertLess(policy, pods, template)
+
     def test_three_policies_one_route_and_no_other_kind_of_exposure_render(self):
         # Cases 60 and 62: exact sets. No Ingress, no other route kind, no policy for the installer (decision 131).
         docs_ = all_docs()
