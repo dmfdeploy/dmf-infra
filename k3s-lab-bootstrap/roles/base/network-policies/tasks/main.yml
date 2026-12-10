@@ -113,6 +113,36 @@
               - protocol: TCP
                 port: 8200
 
+# The health probe of the sealed-store warning reaches the API port from the
+# blackbox exporter only. The rule names its namespace and pod label.
+- name: Create allow ingress policy for the health probe
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition:
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: openbao-allow-from-health-probe
+        namespace: "{{ network_policies_openbao_namespace }}"
+      spec:
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: "{{ network_policies_openbao_service_name }}"
+        policyTypes:
+          - Ingress
+        ingress:
+          - from:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: "{{ network_policies_openbao_allow_probe_namespace }}"
+                podSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: "{{ network_policies_openbao_allow_probe_pod_label }}"
+            ports:
+              - protocol: TCP
+                port: 8200
+
 # The executor's own pods take connections from pods inside the cluster only: the
 # peer is a namespaceSelector that matches every namespace, and there is no
 # ipBlock. The rule admits every port for now, because the executor's port and its

@@ -198,6 +198,35 @@ groups:
             so a token that should be revoked may stay valid. Read the log of the revoker
             pod: each failed step has a line that names it.
           runbook_url: "{{ prometheus_alert_runbook_base }}#openbao-token-revoker"
+  - name: dmf-secret-store
+    rules:
+      # Same pattern as the dmf-sd-pipeline rules: a static probe lane. The store
+      # answers 503 on its health endpoint while sealed, so the status code tells
+      # sealed apart from unreachable.
+      - alert: SecretStoreSealed
+        expr: probe_http_status_code{probe_name="secret-store-health"} == 503
+        for: 2m
+        labels:
+          severity: warning
+          category: secret-store
+        annotations:
+          summary: The secret store is locked
+          description: >-
+            The health endpoint of the secret store answers that it is sealed.
+            Running services keep working. Upgrades, playbook reruns and password
+            changes wait until it is unlocked.
+      - alert: SecretStoreUnreachable
+        expr: >-
+          probe_success{probe_name="secret-store-health"} == 0
+          unless on() (probe_http_status_code{probe_name="secret-store-health"} == 503)
+        for: 5m
+        labels:
+          severity: warning
+          category: secret-store
+        annotations:
+          summary: The secret store does not answer
+          description: >-
+            The probe of the secret store health endpoint fails without a sealed answer.
   - name: dmf-watchdog
     rules:
       # Dead-man's switch: fires constantly. Two independent consumers, which
