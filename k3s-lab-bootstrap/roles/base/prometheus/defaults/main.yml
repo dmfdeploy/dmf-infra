@@ -208,10 +208,12 @@ prometheus_static_probe_targets:
     module: http_2xx
     target: "http://netbox.netbox.svc.cluster.local/"
   # Secret store seal state. The health endpoint answers 503 only while the store is
-  # sealed. The module skips certificate verification because the exporter holds no
-  # local CA; the probe sends no credentials. Not in the LOCK-STEP lists above: a
-  # sealed store must not fail the install verify or turn the verdict red.
+  # sealed; standbyok keeps a standby answer at 200. The module verifies the
+  # certificate: with the local CA on the local-CA lane, with the system roots
+  # elsewhere. Leave the probe out of an env whose store certificate neither
+  # trusts. Not in the LOCK-STEP lists above: a sealed store must not fail the
+  # install verify or turn the verdict red.
   - name: secret-store-health
     lane: secret-store
-    module: http_2xx_insecure
-    target: "https://openbao.openbao.svc.cluster.local:8200/v1/sys/health"
+    module: http_2xx_verified
+    target: "https://openbao.openbao.svc.cluster.local:8200/v1/sys/health?standbyok=true"
