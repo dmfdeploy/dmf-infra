@@ -355,6 +355,7 @@ netbox_sot_monitoring_choice_sets:
       - [http_2xx, http_2xx]
       - [http_2xx_302, http_2xx_302]
       - [http_2xx_insecure, http_2xx_insecure]
+      - [http_2xx_verified, http_2xx_verified]
       - [tcp_connect, tcp_connect]
       - [icmp, icmp]
       - [dns, dns]
