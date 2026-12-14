@@ -106,10 +106,9 @@ approval_service_token_seconds: 600
 
 # The secret store, for the unseal. The service calls it over HTTPS and checks its certificate
 # against the store's CA, which a ConfigMap carries into the service's pod as a directory.
-# The service's URL is built from the host and the port below, so no setting can point the
-# pod at a host that the check does not see. The role compares the host with the names that the
-# store's certificate is configured to carry (it does not read the issued certificate) and
-# refuses to go on when the host is not among them.
+# The service's URL is built from the host and the port below. The store's certificate names only
+# the default store namespace, so the unlock works with an overridden store namespace only when
+# the certificate's names are overridden to match.
 # When the store's CA changes and its serving certificate is reissued, the unlock can answer
 # "unknown" until the role runs again, the mounted copy has updated (this can take about a
 # minute), and the service then restarts. An unchanged serving certificate keeps working.
