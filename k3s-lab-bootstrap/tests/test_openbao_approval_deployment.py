@@ -178,10 +178,11 @@ class Objects(unittest.TestCase):
         # Cases 60 and 62: exact sets. No Ingress, no other route kind, no policy for the installer (decision 131).
         docs_ = all_docs()
         self.assertEqual(sorted(d["metadata"]["name"] for d in docs_ if d["kind"] == "NetworkPolicy"),
-                         ["approval-audit-owner-allow-from-service", "approval-service-allow-from-console", "approval-service-page-allow-from-ingress"])
+                         ["approval-audit-owner-allow-from-service", "approval-service-allow-from-console", "approval-service-page-allow-from-ingress",
+                          "openbao-allow-from-approval-service"])
         self.assertEqual([(d["metadata"]["namespace"], d["metadata"]["name"]) for d in docs_ if d["kind"] == "IngressRouteTCP"], [(APPROVAL_NS, "approval-service-page")])
         self.assertEqual(sorted(collections.Counter(d["kind"] for d in docs_).items()),
-                         [("ClusterRole", 1), ("ClusterRoleBinding", 1), ("Deployment", 2), ("IngressRouteTCP", 1), ("MiddlewareTCP", 1), ("NetworkPolicy", 3),
+                         [("ClusterRole", 1), ("ClusterRoleBinding", 1), ("Deployment", 2), ("IngressRouteTCP", 1), ("MiddlewareTCP", 1), ("NetworkPolicy", 4),
                           ("PersistentVolumeClaim", 2), ("Service", 3), ("ServiceAccount", 3)])
 
     def test_the_owner_policy_admits_only_tcp_on_the_owners_port(self):
@@ -283,6 +284,7 @@ EXPECTED = {  # policy: (pods it selects, pods each peer selects)
     "openbao-allow-from-health-probe": ([OPENBAO_POD], [[("monitoring", "prometheus-blackbox-exporter")]]),
     "approval-executor-allow-cluster-internal": ([EXECUTOR], "every pod"),  # its peer is every namespace, by design
     OWN_POLICY: ([(OWNER_NS, "approval-audit-owner")], [[(APPROVAL_NS, "approval-service")]]),
+    "openbao-allow-from-approval-service": ([OPENBAO_POD], [[SERVICE_POD]]),  # not the executor or the revoker
     "approval-service-allow-from-console": ([SERVICE_POD], [[(CONSOLE_NS, "dmf-cms")]]),  # not the bystander of the console's namespace
     "approval-service-page-allow-from-ingress": ([SERVICE_POD], [[(INGRESS_NS, "traefik")]]),  # not the second controller
 }
@@ -532,3 +534,68 @@ class Rights(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+CERT_MANAGER = ROOT / "roles/base/cert-manager"
+
+
+def pod_flags(**extra):
+    args = service(**extra)["spec"]["template"]["spec"]["containers"][0]["args"]
+    return dict(zip(args[::2], args[1::2]))
+
+
+def volume(name, **extra):
+    pod = service(**extra)["spec"]["template"]["spec"]
+    (vol,) = [v for v in pod["volumes"] if v["name"] == name]
+    (mount,) = [m for m in pod["containers"][0]["volumeMounts"] if m["name"] == name]
+    return vol, mount
+
+
+class StoreCall(unittest.TestCase):
+    def test_the_key_is_an_optional_read_only_directory_mount_of_the_installers_secret(self):
+        vol, mount = volume("unseal-key")
+        self.assertEqual(vol["secret"], {"secretName": "approval-unseal-key", "optional": True, "defaultMode": 0o440})
+        self.assertEqual(mount, {"name": "unseal-key", "mountPath": "/unseal-key", "readOnly": True})  # no subPath: a new Secret reaches the pod
+        self.assertEqual(pod_flags()["--unseal-key-file"], "/unseal-key/private-key")
+
+    def test_the_stores_ca_is_a_directory_mount_of_the_published_configmap_and_nothing_restarts_the_pod_for_it(self):
+        vol, mount = volume("store-ca")
+        (publish,) = [t for t in role_tasks() if t["name"] == "Publish the secret store CA certificate for the service"]
+        published = fill(Templar(loader=LOADER, variables={**world(ROLE), "cert_manager_openbao_ca_bundle_pem": "PEM"}), publish["kubernetes.core.k8s"]["definition"])
+        self.assertEqual((published["kind"], published["metadata"]["name"], published["metadata"]["namespace"]), ("ConfigMap", vol["configMap"]["name"], APPROVAL_NS))
+        self.assertEqual(mount, {"name": "store-ca", "mountPath": "/store-ca", "readOnly": True})
+        self.assertEqual(pod_flags()["--store-ca-file"], "/store-ca/ca.crt")
+        self.assertEqual(set(service()["spec"]["template"]["metadata"]["annotations"]), {"checksum/page-tls"})
+
+    def test_the_configmap_is_published_before_the_pods_and_carries_the_ca_under_the_mounted_file_name(self):
+        names = [t["name"] for t in role_tasks()]
+        self.assertLess(names.index("Publish the secret store CA certificate for the service"), names.index("Create the audit owner and the service"))
+        publish = role_tasks()[names.index("Publish the secret store CA certificate for the service")]
+        published = fill(Templar(loader=LOADER, variables={**world(ROLE), "cert_manager_openbao_ca_bundle_pem": "PEM"}), publish["kubernetes.core.k8s"]["definition"])
+        self.assertEqual(published["data"], {"ca.crt": "PEM"})
+
+    def test_the_store_address_is_the_stores_service_over_https(self):
+        self.assertEqual(pod_flags()["--store-url"], "https://openbao.openbao.svc.cluster.local:8200")
+        self.assertEqual(pod_flags(openbao_namespace="other-ns")["--store-url"], "https://openbao.other-ns.svc.cluster.local:8200")
+
+    def test_the_store_policy_admits_only_the_services_pods_on_the_stores_port(self):
+        policy = one("network.yml.j2", "NetworkPolicy", "openbao-allow-from-approval-service")
+        self.assertEqual(policy["metadata"]["namespace"], OWNER_NS)
+        (rule,) = policy["spec"]["ingress"]
+        self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": 8200}])
+        self.assertEqual(rule["from"], [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": APPROVAL_NS}},
+                                         "podSelector": {"matchLabels": {NAME: "approval-service"}}}])
+
+    def test_the_stores_certificate_lists_the_host_the_service_calls(self):
+        # The service checks the host name against the certificate's names, so a name that is
+        # missing fails every unlock at the live test. This reads the names from the cert-manager role.
+        names = resolve({**LOADER.load_from_file(str(CERT_MANAGER / "defaults/main.yml")), "cert_manager_openbao_namespace": OWNER_NS,
+                           "dmf_service_hosts_effective": []})["cert_manager_openbao_dns_names"]
+        host = pod_flags()["--store-url"].split("//")[1].split(":")[0]
+        self.assertIn(host, yaml.safe_load(names) if isinstance(names, str) else names)
+
+    def test_an_empty_secret_configmap_or_field_name_stops_the_role(self):
+        refuse = "Refuse an empty page TLS or command setting"
+        self.assertTrue(condition(refuse))
+        for name in ("approval_service_unseal_key_secret", "approval_service_unseal_key_field", "approval_service_store_ca_configmap"):
+            self.assertFalse(condition(refuse, **{name: " "}), name)

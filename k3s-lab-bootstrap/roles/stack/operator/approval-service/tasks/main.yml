@@ -97,12 +97,17 @@
       - approval_service_page_tls_mount_path is string and approval_service_page_tls_mount_path | trim | length > 0
       - approval_service_page_cert_file is string and approval_service_page_cert_file | trim | length > 0
       - approval_service_page_key_file is string and approval_service_page_key_file | trim | length > 0
+      - approval_service_store_ca_configmap is string and approval_service_store_ca_configmap | trim | length > 0
+      - approval_service_unseal_key_secret is string and approval_service_unseal_key_secret | trim | length > 0
+      - approval_service_unseal_key_field is string and approval_service_unseal_key_field | trim | length > 0
       - approval_service_console_account is string and approval_service_console_account | trim | length > 0
       - approval_service_command | type_debug == 'list' and approval_service_command | length > 0
       - approval_service_owner_command | type_debug == 'list' and approval_service_owner_command | length > 0
     fail_msg: >-
       approval_service_page_tls_secret, approval_service_page_tls_mount_path,
-      approval_service_page_cert_file, approval_service_page_key_file and
+      approval_service_page_cert_file, approval_service_page_key_file,
+      approval_service_store_ca_configmap, approval_service_unseal_key_secret,
+      approval_service_unseal_key_field and
       approval_service_console_account must be non-empty strings, and approval_service_command and
       approval_service_owner_command must be non-empty lists.
 
@@ -143,6 +148,29 @@
       kind: Namespace
       metadata:
         name: "{{ approval_service_namespace }}"
+
+# The store has its own CA. The task stops with an instruction when the CA doesn't exist yet.
+# The ConfigMap holds the public certificate only. The pod doesn't restart when it changes: the
+# service reads the file at start, so after a new CA the unlock answers "unknown" until the pod
+# restarts.
+- name: Read the secret store CA certificate
+  ansible.builtin.include_role:
+    name: base/cert-manager
+    tasks_from: openbao-ca-bundle.yml
+  vars:
+    cert_manager_openbao_namespace: "{{ approval_service_owner_namespace }}"
+
+- name: Publish the secret store CA certificate for the service
+  kubernetes.core.k8s:
+    kubeconfig: /etc/rancher/k3s/k3s.yaml
+    state: present
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: "{{ approval_service_store_ca_configmap }}"
+        namespace: "{{ approval_service_namespace }}"
+      data: "{{ {approval_service_store_ca_file: cert_manager_openbao_ca_bundle_pem} }}"
 
 - name: Create the accounts and the token-review rights
   kubernetes.core.k8s:

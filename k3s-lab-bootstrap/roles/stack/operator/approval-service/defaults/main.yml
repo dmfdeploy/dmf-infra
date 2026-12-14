@@ -104,6 +104,25 @@ approval_service_catalogue_mount_path: /catalogue
 approval_service_owner_token_mount_path: /var/run/secrets/approval-audit-owner
 approval_service_token_seconds: 600
 
+# The secret store, for the unseal. The service calls it over HTTPS and checks its certificate
+# against the store's CA, which a ConfigMap carries into the service's pod as a directory.
+# The certificate must list the host of the URL as a name. A CA that changes is read at the
+# service's next start, not before: the pod doesn't restart for it.
+approval_service_store_service_name: "{{ approval_service_openbao_defaults.openbao_service_name }}"
+approval_service_store_port: "{{ approval_service_openbao_defaults.openbao_service_port }}"
+approval_service_store_url: "https://{{ approval_service_store_service_name }}.{{ approval_service_owner_namespace }}.svc.cluster.local:{{ approval_service_store_port }}"
+approval_service_store_ca_configmap: approval-store-ca
+approval_service_store_ca_mount_path: /store-ca
+approval_service_store_ca_file: ca.crt
+approval_service_store_policy_name: openbao-allow-from-approval-service
+
+# The service's private key for the unseal. The installer creates the Secret after the service
+# is up, so the volume is optional. The Secret's name and field are the installer's: change
+# them there too.
+approval_service_unseal_key_secret: approval-unseal-key
+approval_service_unseal_key_field: private-key
+approval_service_unseal_key_mount_path: /unseal-key
+
 approval_service_cpu_request: 25m
 approval_service_memory_request: 64Mi
 approval_service_cpu_limit: 250m

@@ -162,7 +162,9 @@ class ServiceFlags(unittest.TestCase):
             "--public-port": "8443", "--internal-port": "8080",
             "--owner-url": f"http://approval-audit-owner.{OWNER_NS}.svc.cluster.local:8081",
             "--owner-token-file": "/var/run/secrets/approval-audit-owner/token",
-            "--page-cert-file": "/page-tls/tls.crt", "--page-key-file": "/page-tls/tls.key"})
+            "--page-cert-file": "/page-tls/tls.crt", "--page-key-file": "/page-tls/tls.key",
+            "--unseal-key-file": "/unseal-key/private-key", "--store-ca-file": "/store-ca/ca.crt",
+            "--store-url": f"https://openbao.{OWNER_NS}.svc.cluster.local:8200"})
 
     def test_the_owner_url_names_the_owners_service_namespace_and_port_and_follows_overrides(self):
         got = flag_map(service(approval_service_audit_owner_name="owner-x", openbao_namespace="ns-x", approval_service_audit_owner_port=9101))
