@@ -2,7 +2,9 @@
    pinned to the record node with the audit owner's, because both hold node-local volumes.
    The pod keeps its account token, because the internal listener calls token review for the
    installer. The token it sends to the audit owner is projected with that receiver's
-   audience. #}
+   audience. The key Secret is optional: the installer creates it after the service starts. The
+   store's CA mounts as a directory, so a changed CA reaches the pod's files without a restart,
+   though the service reads it at start. #}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -52,6 +54,9 @@ spec:
             '--owner-token-file', approval_service_owner_token_mount_path ~ '/token',
             '--page-cert-file', approval_service_page_tls_mount_path ~ '/' ~ approval_service_page_cert_file,
             '--page-key-file', approval_service_page_tls_mount_path ~ '/' ~ approval_service_page_key_file,
+            '--unseal-key-file', approval_service_unseal_key_mount_path ~ '/' ~ approval_service_unseal_key_field,
+            '--store-url', approval_service_store_url,
+            '--store-ca-file', approval_service_store_ca_mount_path ~ '/' ~ approval_service_store_ca_file,
           ] | to_json }}
           env:
             - name: PYTHONDONTWRITEBYTECODE
@@ -90,6 +95,12 @@ spec:
             - name: page-tls
               mountPath: {{ approval_service_page_tls_mount_path | to_json }}
               readOnly: true
+            - name: unseal-key
+              mountPath: {{ approval_service_unseal_key_mount_path | to_json }}
+              readOnly: true
+            - name: store-ca
+              mountPath: {{ approval_service_store_ca_mount_path | to_json }}
+              readOnly: true
       volumes:
         - name: state
           persistentVolumeClaim:
@@ -105,6 +116,15 @@ spec:
           secret:
             secretName: {{ approval_service_page_tls_secret | to_json }}
             defaultMode: 0440
+        - name: unseal-key
+          secret:
+            secretName: {{ approval_service_unseal_key_secret | to_json }}
+            optional: true
+            defaultMode: 0440
+        - name: store-ca
+          configMap:
+            name: {{ approval_service_store_ca_configmap | to_json }}
+            defaultMode: 0444
         - name: owner-token
           projected:
             sources:
