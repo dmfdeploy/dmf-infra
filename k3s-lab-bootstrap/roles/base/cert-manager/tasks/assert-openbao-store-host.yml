@@ -1,11 +1,13 @@
 ---
-# Refuse when the OpenBao certificate does not list the host that a client calls. A client
+# Refuse when the host that a client calls is not among the names the OpenBao certificate is
+# configured to carry (this reads the configured names, not the issued certificate). A client
 # that verifies the certificate fails every call on a host that is not one of its names. The
 # caller sets cert_manager_openbao_store_host.
 - name: Assert the OpenBao certificate lists the host of the client
   ansible.builtin.assert:
     that: cert_manager_openbao_store_host in (cert_manager_openbao_dns_names | list)
     fail_msg: >-
-      The OpenBao certificate does not list {{ cert_manager_openbao_store_host }}, so a client
-      that checks the name would refuse the store. Set cert_manager_openbao_base_dns_names in the
-      site inventory to include it. Nothing has changed.
+      The play stopped because the configured names of the OpenBao certificate do not include
+      {{ cert_manager_openbao_store_host }}, so a client that checks the name would refuse the
+      store. To go on, set cert_manager_openbao_base_dns_names in the site inventory to include
+      it, then run the play again.

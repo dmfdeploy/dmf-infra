@@ -4,7 +4,7 @@
    installer. The token it sends to the audit owner is projected with that receiver's
    audience. The key Secret is optional: the installer creates it after the service starts. The
    store's CA mounts as a directory, so a changed CA reaches the pod's files without a restart,
-   though the service reads it at start. #}
+   though the service reads it at start; restart it after the mounted copy has updated. #}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -55,7 +55,7 @@ spec:
             '--page-cert-file', approval_service_page_tls_mount_path ~ '/' ~ approval_service_page_cert_file,
             '--page-key-file', approval_service_page_tls_mount_path ~ '/' ~ approval_service_page_key_file,
             '--unseal-key-file', approval_service_unseal_key_mount_path ~ '/' ~ approval_service_unseal_key_field,
-            '--store-url', approval_service_store_url,
+            '--store-url', 'https://' ~ approval_service_store_host ~ ':' ~ approval_service_store_port,
             '--store-ca-file', approval_service_store_ca_mount_path ~ '/' ~ approval_service_store_ca_file,
           ] | to_json }}
           env:

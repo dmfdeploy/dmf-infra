@@ -586,6 +586,8 @@ class StoreCall(unittest.TestCase):
     def test_the_store_address_is_the_stores_service_over_https(self):
         self.assertEqual(pod_flags()["--store-url"], "https://openbao.openbao.svc.cluster.local:8200")
         self.assertEqual(pod_flags(openbao_namespace="other-ns")["--store-url"], "https://openbao.other-ns.svc.cluster.local:8200")
+        # No setting names the URL on its own: the host the check sees is the host the pod calls.
+        self.assertEqual(pod_flags(approval_service_store_url="https://elsewhere:1")["--store-url"], "https://openbao.openbao.svc.cluster.local:8200")
 
     def test_the_store_policy_admits_only_the_services_pods_on_the_stores_port(self):
         policy = one("network.yml.j2", "NetworkPolicy", "openbao-allow-from-approval-service")
@@ -597,7 +599,7 @@ class StoreCall(unittest.TestCase):
 
     def test_the_role_refuses_a_store_host_the_certificate_does_not_list(self):
         # The service checks the host name against the certificate's names, so a name that is missing
-        # fails every unlock. The role runs the cert-manager check before it publishes anything.
+        # fails every unlock. The role runs the cert-manager check before it publishes the CA ConfigMap.
         names = [t["name"] for t in role_tasks()]
         check = role_tasks()[names.index("Check that the store's certificate lists the host the service calls")]
         self.assertLess(names.index(check["name"]), names.index("Publish the secret store CA certificate for the service"))
