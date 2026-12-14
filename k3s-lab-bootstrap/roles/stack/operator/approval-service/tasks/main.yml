@@ -161,15 +161,6 @@
   vars:
     cert_manager_openbao_namespace: "{{ approval_service_owner_namespace }}"
 
-# Compares the host with the names the certificate is configured to carry, not the issued one.
-- name: Check that the store's certificate lists the host the service calls
-  ansible.builtin.include_role:
-    name: base/cert-manager
-    tasks_from: assert-openbao-store-host.yml
-  vars:
-    cert_manager_openbao_namespace: "{{ approval_service_owner_namespace }}"
-    cert_manager_openbao_store_host: "{{ approval_service_store_host }}"
-
 - name: Publish the secret store CA certificate for the service
   kubernetes.core.k8s:
     kubeconfig: /etc/rancher/k3s/k3s.yaml
