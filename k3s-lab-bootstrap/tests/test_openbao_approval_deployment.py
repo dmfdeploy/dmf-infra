@@ -532,9 +532,6 @@ class Rights(unittest.TestCase):
             self.assertEqual(rights_problems(rbac_docs(granted("elsewhere", rules))), [], resource)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 CERT_MANAGER = ROOT / "roles/base/cert-manager"
 
@@ -549,6 +546,18 @@ def volume(name, **extra):
     (vol,) = [v for v in pod["volumes"] if v["name"] == name]
     (mount,) = [m for m in pod["containers"][0]["volumeMounts"] if m["name"] == name]
     return vol, mount
+
+
+def pod_host(**extra):
+    return pod_flags(**extra)["--store-url"].split("//")[1].split(":")[0]
+
+
+def store_host_listed(host, **extra):
+    """The truth of the cert-manager check for `host`, under the certificate role's defaults and `extra`."""
+    (task,) = yaml.safe_load((CERT_MANAGER / "tasks/assert-openbao-store-host.yml").read_text())
+    variables = resolve({**LOADER.load_from_file(str(CERT_MANAGER / "defaults/main.yml")), "cert_manager_openbao_namespace": OWNER_NS,
+                         "dmf_service_hosts_effective": [], **extra, "cert_manager_openbao_store_host": host})
+    return Templar(loader=LOADER, variables=variables).template(trust_as_template("{{ " + task["ansible.builtin.assert"]["that"] + " }}"))
 
 
 class StoreCall(unittest.TestCase):
@@ -586,16 +595,28 @@ class StoreCall(unittest.TestCase):
         self.assertEqual(rule["from"], [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": APPROVAL_NS}},
                                          "podSelector": {"matchLabels": {NAME: "approval-service"}}}])
 
-    def test_the_stores_certificate_lists_the_host_the_service_calls(self):
-        # The service checks the host name against the certificate's names, so a name that is
-        # missing fails every unlock at the live test. This reads the names from the cert-manager role.
-        names = resolve({**LOADER.load_from_file(str(CERT_MANAGER / "defaults/main.yml")), "cert_manager_openbao_namespace": OWNER_NS,
-                           "dmf_service_hosts_effective": []})["cert_manager_openbao_dns_names"]
-        host = pod_flags()["--store-url"].split("//")[1].split(":")[0]
-        self.assertIn(host, yaml.safe_load(names) if isinstance(names, str) else names)
+    def test_the_role_refuses_a_store_host_the_certificate_does_not_list(self):
+        # The service checks the host name against the certificate's names, so a name that is missing
+        # fails every unlock. The role runs the cert-manager check before it publishes anything.
+        names = [t["name"] for t in role_tasks()]
+        check = role_tasks()[names.index("Check that the store's certificate lists the host the service calls")]
+        self.assertLess(names.index(check["name"]), names.index("Publish the secret store CA certificate for the service"))
+        self.assertEqual(check["vars"]["cert_manager_openbao_store_host"], "{{ approval_service_store_host }}")
+        self.assertTrue(store_host_listed(pod_host()))
+        self.assertEqual(pod_host(openbao_namespace="other-ns"), "openbao.other-ns.svc.cluster.local")
+        self.assertFalse(store_host_listed(pod_host(openbao_namespace="other-ns"), openbao_namespace="other-ns"))
+
+    def test_an_overridden_store_namespace_passes_when_the_certificate_names_are_overridden_to_match(self):
+        names = ["openbao", "openbao.other-ns", "openbao.other-ns.svc", "openbao.other-ns.svc.cluster.local"]
+        self.assertTrue(store_host_listed(pod_host(openbao_namespace="other-ns"), openbao_namespace="other-ns",
+                                          cert_manager_openbao_base_dns_names=names))
 
     def test_an_empty_secret_configmap_or_field_name_stops_the_role(self):
         refuse = "Refuse an empty page TLS or command setting"
         self.assertTrue(condition(refuse))
         for name in ("approval_service_unseal_key_secret", "approval_service_unseal_key_field", "approval_service_store_ca_configmap"):
             self.assertFalse(condition(refuse, **{name: " "}), name)
+
+
+if __name__ == "__main__":
+    unittest.main()

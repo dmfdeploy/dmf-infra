@@ -150,15 +150,23 @@
         name: "{{ approval_service_namespace }}"
 
 # The store has its own CA. The task stops with an instruction when the CA doesn't exist yet.
-# The ConfigMap holds the public certificate only. The pod doesn't restart when it changes: the
-# service reads the file at start, so after a new CA the unlock answers "unknown" until the pod
-# restarts.
+# The ConfigMap holds the public certificate only. It changes only when this role runs, and the
+# service reads the file once, at start: after a new CA the unlock answers "unknown" until this
+# role runs again and the service restarts.
 - name: Read the secret store CA certificate
   ansible.builtin.include_role:
     name: base/cert-manager
     tasks_from: openbao-ca-bundle.yml
   vars:
     cert_manager_openbao_namespace: "{{ approval_service_owner_namespace }}"
+
+- name: Check that the store's certificate lists the host the service calls
+  ansible.builtin.include_role:
+    name: base/cert-manager
+    tasks_from: assert-openbao-store-host.yml
+  vars:
+    cert_manager_openbao_namespace: "{{ approval_service_owner_namespace }}"
+    cert_manager_openbao_store_host: "{{ approval_service_store_host }}"
 
 - name: Publish the secret store CA certificate for the service
   kubernetes.core.k8s:

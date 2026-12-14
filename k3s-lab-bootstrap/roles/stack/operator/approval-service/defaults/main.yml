@@ -106,11 +106,14 @@ approval_service_token_seconds: 600
 
 # The secret store, for the unseal. The service calls it over HTTPS and checks its certificate
 # against the store's CA, which a ConfigMap carries into the service's pod as a directory.
-# The certificate must list the host of the URL as a name. A CA that changes is read at the
-# service's next start, not before: the pod doesn't restart for it.
+# The certificate must list the host of the URL as a name: the role refuses to go on when it
+# doesn't. The CA's ConfigMap changes only when this role runs, and the service reads the file
+# once, at start. After a new CA, the unlock answers "unknown" until the role runs again and
+# the service restarts.
 approval_service_store_service_name: "{{ approval_service_openbao_defaults.openbao_service_name }}"
 approval_service_store_port: "{{ approval_service_openbao_defaults.openbao_service_port }}"
-approval_service_store_url: "https://{{ approval_service_store_service_name }}.{{ approval_service_owner_namespace }}.svc.cluster.local:{{ approval_service_store_port }}"
+approval_service_store_host: "{{ approval_service_store_service_name }}.{{ approval_service_owner_namespace }}.svc.cluster.local"
+approval_service_store_url: "https://{{ approval_service_store_host }}:{{ approval_service_store_port }}"
 approval_service_store_ca_configmap: approval-store-ca
 approval_service_store_ca_mount_path: /store-ca
 approval_service_store_ca_file: ca.crt
