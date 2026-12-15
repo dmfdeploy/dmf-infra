@@ -19,7 +19,7 @@ P630, P650, P655 = (PLAYBOOKS / f"{n}.yml" for n in ("630-zot-seed-platform", "6
 SANDBOX, OTHER = ROOT / "bootstrap-sandbox-provision-post-seed.yml", ROOT / "bootstrap-provision-post-seed.yml"
 CMS = ROOT / "roles/stack/operator/cms"
 APPROVAL_VARS, RELEASE_VARS = ROOT / "vars/dmf-approval.yml", ROOT / "vars/dmf-cms-release.yml"
-DIGEST = "sha256:234b3d22b3cbc0e1f05f1cbed3fff587429f1701a2864c284ba431e66ae6955f"
+DIGEST = "sha256:2e3c9e1ae7f17821d15f25fab85b44c9c27579c4a7cb73f04143e05a43a3929a"
 NAME = {"dmf_approval_page_name": "approval.example.test"}
 PAGE = {**NAME, "dmf_release_profile": "sandbox-single-node"}  # the page name on the sandbox profile: the switch is on
 NAME_ONLY = [NAME, {**NAME, "dmf_release_profile": "lab"}]  # a page name without the sandbox profile: the switch is off
@@ -74,8 +74,8 @@ class PinnedValues(unittest.TestCase):
     def test_the_two_vars_files_hold_exactly_the_pinned_values(self):
         pinned = yaml.safe_load(APPROVAL_VARS.read_text())
         self.assertEqual(pinned.pop("dmf_approval_on"), "{{ (dmf_approval_page_name | default('') | length > 0) and (dmf_release_profile | default('')) == 'sandbox-single-node' }}")
-        self.assertEqual(pinned, {"dmf_approval_image_tag": "0.5.1", "dmf_approval_image_digest": DIGEST})
-        self.assertEqual(yaml.safe_load(RELEASE_VARS.read_text()), {"dmf_cms_release_tag": "0.44.0"})
+        self.assertEqual(pinned, {"dmf_approval_image_tag": "0.6.0", "dmf_approval_image_digest": DIGEST})
+        self.assertEqual(yaml.safe_load(RELEASE_VARS.read_text()), {"dmf_cms_release_tag": "0.45.0"})
         self.assertRegex(DIGEST, r"^sha256:[0-9a-f]{64}$")
 
     def test_630_copies_the_whole_index_by_the_pinned_digest_into_the_registry_repository(self):
@@ -103,7 +103,7 @@ class ConsoleTag(unittest.TestCase):
         return {name: _render(vars_files, {**play_vars, **extra}, {"tag": no_lookup(expression)})["tag"] for name, extra in cases.items()}
 
     def check(self, got):
-        self.assertEqual(got, {"override_page": "7.7.7", "override": "7.7.7", "page": "0.44.0", "neither": "9.9.9", "name_only": "9.9.9"})
+        self.assertEqual(got, {"override_page": "7.7.7", "override": "7.7.7", "page": "0.45.0", "neither": "9.9.9", "name_only": "9.9.9"})
 
     def test_630_takes_the_override_then_the_release_with_a_page_name_then_the_lookup(self):
         play = _play(P630)
