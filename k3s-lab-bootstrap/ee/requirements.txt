@@ -7,7 +7,7 @@
 
 kubernetes==37.0.3
 openshift==0.13.2
-jsonpatch==1.48
+jsonpatch==1.49
 
 # Runtime dependency of netbox.netbox's nb_inventory plugin (baked in
 # requirements.yml). Required so the NetBox dynamic inventory resolves
