@@ -75,7 +75,7 @@ class PinnedValues(unittest.TestCase):
         pinned = yaml.safe_load(APPROVAL_VARS.read_text())
         self.assertEqual(pinned.pop("dmf_approval_on"), "{{ (dmf_approval_page_name | default('') | length > 0) and (dmf_release_profile | default('')) == 'sandbox-single-node' }}")
         self.assertEqual(pinned, {"dmf_approval_image_tag": "0.6.0", "dmf_approval_image_digest": DIGEST})
-        self.assertEqual(yaml.safe_load(RELEASE_VARS.read_text()), {"dmf_cms_release_tag": "0.45.0"})
+        self.assertEqual(yaml.safe_load(RELEASE_VARS.read_text()), {"dmf_cms_release_tag": "0.47.0"})
         self.assertRegex(DIGEST, r"^sha256:[0-9a-f]{64}$")
 
     def test_630_copies_the_whole_index_by_the_pinned_digest_into_the_registry_repository(self):
@@ -103,7 +103,7 @@ class ConsoleTag(unittest.TestCase):
         return {name: _render(vars_files, {**play_vars, **extra}, {"tag": no_lookup(expression)})["tag"] for name, extra in cases.items()}
 
     def check(self, got):
-        self.assertEqual(got, {"override_page": "7.7.7", "override": "7.7.7", "page": "0.45.0", "neither": "9.9.9", "name_only": "9.9.9"})
+        self.assertEqual(got, {"override_page": "7.7.7", "override": "7.7.7", "page": "0.47.0", "neither": "9.9.9", "name_only": "9.9.9"})
 
     def test_630_takes_the_override_then_the_release_with_a_page_name_then_the_lookup(self):
         play = _play(P630)

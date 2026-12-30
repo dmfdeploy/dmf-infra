@@ -1,4 +1,5 @@
 ---
 # The released console that the approval service works with. Playbooks 630 and 650 use
 # it where dmf_approval_on is true, unless cms_image_tag_override is set.
-dmf_cms_release_tag: "0.45.0"
+# To bump: a console release moves this pin. Change the tag here and in the approval switch test.
+dmf_cms_release_tag: "0.47.0"
